@@ -62,6 +62,13 @@ fs.writeFileSync(
 fs.writeFileSync(path.join(HOME, '.dsh', 'channel-wechat', 'log', 'channel.log'), '[channel-wechat] polling\n')
 fs.mkdirSync(path.join(HOME, '.claude', 'sessions'), { recursive: true })
 fs.writeFileSync(path.join(HOME, '.claude', 'sessions', 'a.jsonl'), '{}\n')
+const acme = path.join(HOME, 'Library', 'Application Support', 'AcmeTool')
+fs.mkdirSync(acme, { recursive: true })
+fs.writeFileSync(path.join(acme, 'state.json'), '{}\n')
+const chrome = path.join(HOME, 'Library', 'Application Support', 'Google')
+fs.mkdirSync(chrome, { recursive: true })
+fs.writeFileSync(path.join(chrome, 'recent.json'), '{}\n')
+
 const flicker = path.join(HOME, '.myflicker', 'sessions', 'flick-0001')
 fs.mkdirSync(path.join(flicker, 'checkpoints'), { recursive: true })
 fs.mkdirSync(path.join(flicker, 'message'), { recursive: true })
@@ -302,14 +309,14 @@ check('state carries the Host version', state.version === packageVersion, `${sta
 const sectionIds = state.sections.map((section) => section.id)
 check(
   'all nine sections present',
-  ['dsh:session', 'dsh:job', 'dsh:schedule', 'dsh:goal', 'dsh:team-task', 'codex:codex', 'myflicker:session', 'wechat:channel', 'files:file', 'process:process'].every((id) => sectionIds.includes(id)),
+  ['dsh:session', 'dsh:job', 'dsh:schedule', 'dsh:goal', 'dsh:team-task', 'codex:codex', 'myflicker:session', 'wechat:channel', 'files:file', 'discovered:app', 'process:process'].every((id) => sectionIds.includes(id)),
   sectionIds.join(','),
 )
-check('stats items counted', state.stats.items === 16, JSON.stringify(state.stats))
+check('stats items counted', state.stats.items === 17, JSON.stringify(state.stats))
 check('stats running counted', state.stats.running === 8, JSON.stringify(state.stats))
 check('stats waiting counted', state.stats.waiting === 1, JSON.stringify(state.stats))
-check('changed-in-5m counted', state.stats.changed === 8, JSON.stringify(state.stats))
-check('all six sources healthy', state.stats.sourcesOk === 6 && state.stats.sourcesTotal === 6, JSON.stringify(state.stats))
+check('changed-in-5m counted', state.stats.changed === 9, JSON.stringify(state.stats))
+check('all seven sources healthy', state.stats.sourcesOk === 7 && state.stats.sourcesTotal === 7, JSON.stringify(state.stats))
 const sessionItems = state.sections.find((section) => section.id === 'dsh:session')?.items ?? []
 check(
   'session item carries jump',
@@ -333,6 +340,11 @@ check('myflicker session found', flickerItems.length === 1, JSON.stringify(flick
 check('myflicker title is the workspace basename', flickerItems[0]?.title === 'flicker-proj', JSON.stringify(flickerItems[0]?.title))
 check('myflicker session reports running', flickerItems[0]?.status === 'running', String(flickerItems[0]?.status))
 check('myflicker row opens the app', flickerItems[0]?.jump?.kind === 'app' && flickerItems[0].jump.app === 'MyFlicker', JSON.stringify(flickerItems[0]?.jump))
+const discovered = state.sections.find((section) => section.id === 'discovered:app')?.items ?? []
+check('discovered app found', discovered.length === 1 && discovered[0].title === 'AcmeTool', JSON.stringify(discovered.map((item) => item.title)))
+check('excluded app-data dir is not discovered', !discovered.some((item) => item.title === 'Google'))
+check('discovered row has no jump', discovered[0]?.jump === undefined, JSON.stringify(discovered[0]?.jump))
+
 const flickerSource = state.sources.find((source) => source.id === 'myflicker')
 check('myflicker source is healthy', flickerSource?.health?.status === 'ok', JSON.stringify(flickerSource?.health))
 

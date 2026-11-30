@@ -33,6 +33,12 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 - MyFlicker source: reads `~/.myflicker/sessions/*` (workspace name, last activity, Claude transcript timestamps) and shows one row per session. A session is `running` while MyFlicker is open and the session changed in the last three minutes. Clicking a row opens MyFlicker through the existing allowlist.
 - The source is optional: machines without MyFlicker simply see no section instead of an error.
 
+## 0.4.5 - 2026-11-30
+
+### Added
+
+- Auto-discovery source: scans `~/Library/Application Support`, keeps up to six directories whose files changed in the last six hours, and lists the app name and newest activity. Known apps (discovery excludes browsers, editors, and the sources above) are skipped; only directory names and mtimes are read, never file contents. Discovered rows have no jump.
+
 ## Unreleased
 
 ### Fixed

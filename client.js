@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
     const NS = 'dsh-localdesk'
-    const VERSION = '0.4.4'
+    const VERSION = '0.4.5'
     const POLL_MS = 2500
 
     const EN = {
@@ -37,6 +37,7 @@ window.__ModuleLoader__.load({
       kindProcess: 'Local apps',
       kindCodex: 'Codex sessions',
       kindMyFlicker: 'MyFlicker sessions',
+      kindDiscovered: 'Discovered apps',
       kindChannel: 'WeChat channel',
       kindFile: 'App data changes',
       kindItems: 'Items',
@@ -44,6 +45,7 @@ window.__ModuleLoader__.load({
       sourceDsh: 'DSH',
       sourceProcess: 'Processes',
       sourceCodex: 'Codex',
+      sourceDiscovered: 'Discovered',
       sourceMyFlicker: 'MyFlicker',
       sourceWechat: 'WeChat',
       sourceFiles: 'App data',
@@ -115,6 +117,7 @@ window.__ModuleLoader__.load({
       kindProcess: '本机应用',
       kindCodex: 'Codex 会话',
       kindMyFlicker: 'MyFlicker 会话',
+      kindDiscovered: '自动发现的应用',
       kindChannel: '微信渠道',
       kindFile: '应用数据变动',
       kindItems: '条目',
@@ -122,6 +125,7 @@ window.__ModuleLoader__.load({
       sourceDsh: 'DSH',
       sourceProcess: '进程',
       sourceCodex: 'Codex',
+      sourceDiscovered: '自动发现',
       sourceMyFlicker: 'MyFlicker',
       sourceWechat: '微信',
       sourceFiles: '应用数据',
@@ -264,6 +268,7 @@ window.__ModuleLoader__.load({
     const KIND_KEYS = {
       session: 'kindSession',
       'myflicker:session': 'kindMyFlicker',
+      app: 'kindDiscovered',
       job: 'kindJob',
       schedule: 'kindSchedule',
       goal: 'kindGoal',

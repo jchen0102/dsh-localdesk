@@ -26,7 +26,7 @@ export const name = 'dsh-localdesk'
 
 export const inject = ['webServer', 'connection', 'agents']
 
-const VERSION = '0.4.4'
+const VERSION = '0.4.5'
 const ROUTE = '/dsh-localdesk'
 const STATE_PATH = `${ROUTE}/state`
 const OPEN_PATH = `${ROUTE}/open`
@@ -48,6 +48,7 @@ const SECTION_ORDER = [
   ['myflicker', 'session'],
   ['wechat', 'channel'],
   ['files', 'file'],
+  ['discovered', 'app'],
   ['process', 'process'],
 ]
 
@@ -62,6 +63,10 @@ const MYFLICKER_SESSIONS = path.join(HOME, '.myflicker', 'sessions')
 const MYFLICKER_MAX = 24
 const MYFLICKER_ACTIVE_MS = 3 * 60 * 1000
 const MYFLICKER_CHANGED_MS = 10 * 60 * 1000
+const APP_SUPPORT = path.join(HOME, 'Library', 'Application Support')
+const DISCOVERY_MAX = 6
+const DISCOVERY_WINDOW_MS = 6 * 60 * 60 * 1000
+const DISCOVERY_EXCLUDE = /^(Google|Chrome|Chromium|Firefox|Safari|Slack|Discord|Code|Cursor|Claude|WeChat|Kim|MyFlicker|DeepSeek|com\.apple|MobileSync|Adobe|Microsoft|Zoom|Spotify|Logitech|Alfred|iTerm2|Warp|Postman)/i
 const CODEX_FILES = 12
 const CODEX_TAIL_BYTES = 65536
 const CODEX_HEAD_BYTES = 262144
@@ -552,6 +557,63 @@ async function scanMyFlicker(ctx, now, signal) {
   return items
 }
 
+/* ----------------------------------------------------------- discovered source */
+
+/** Newest file mtime under one app-data dir, bounded to two levels and 80 entries. */
+function newestUnder(root) {
+  let newest = 0
+  let budget = 80
+  const read = (dir, depth) => {
+    let entries
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      if (budget <= 0) return
+      budget -= 1
+      const full = path.join(dir, entry.name)
+      try {
+        if (entry.isFile()) {
+          const stat = fs.statSync(full)
+          if (stat.mtimeMs > newest) newest = stat.mtimeMs
+        } else if (entry.isDirectory() && depth < 2) {
+          read(full, depth + 1)
+        }
+      } catch {}
+    }
+  }
+  read(root, 0)
+  return newest
+}
+
+function scanDiscovered(now) {
+  let entries
+  try {
+    entries = fs.readdirSync(APP_SUPPORT, { withFileTypes: true })
+  } catch {
+    return []
+  }
+  const rows = []
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue
+    if (DISCOVERY_EXCLUDE.test(entry.name)) continue
+    const root = path.join(APP_SUPPORT, entry.name)
+    const newest = newestUnder(root)
+    if (newest === 0 || now - newest > DISCOVERY_WINDOW_MS) continue
+    rows.push({ name: entry.name, newest })
+  }
+  rows.sort((a, b) => b.newest - a.newest)
+  return rows.slice(0, DISCOVERY_MAX).map((row) => ({
+    kind: 'app',
+    key: row.name,
+    title: row.name,
+    status: now - row.newest < 10 * 60 * 1000 ? 'changed' : 'idle',
+    changedAt: row.newest,
+  }))
+}
+
 /* --------------------------------------------------------------- codex source */
 
 /** Bounded recursive walk returning the newest files carrying a suffix. */
@@ -841,6 +903,19 @@ function sourceList(ctx) {
           : { available: false, confidence: 'low', evidence: 'no known app data dirs' }
       },
       scan: (now) => scanFiles(now),
+    },
+    {
+      id: 'discovered',
+      kind: 'watch',
+      scope: 'machine',
+      titleKey: 'sourceDiscovered',
+      depth: 'L0',
+      optional: true,
+      probe: () =>
+        fs.existsSync(APP_SUPPORT)
+          ? { available: true, confidence: 'medium', evidence: displayPath(APP_SUPPORT) }
+          : { available: false, confidence: 'low', evidence: 'no Application Support' },
+      scan: (now) => scanDiscovered(now),
     },
     {
       id: 'process',
