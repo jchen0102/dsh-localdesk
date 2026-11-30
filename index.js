@@ -26,7 +26,7 @@ export const name = 'dsh-localdesk'
 
 export const inject = ['webServer', 'connection', 'agents']
 
-const VERSION = '0.7.0'
+const VERSION = '0.7.1'
 const ROUTE = '/dsh-localdesk'
 const STATE_PATH = `${ROUTE}/state`
 const OPEN_PATH = `${ROUTE}/open`
@@ -86,12 +86,6 @@ const codexCache = new Map()
 const FILE_TARGETS = [
   { id: 'claude', label: 'Claude Code', root: path.join(HOME, '.claude'), children: ['sessions', 'projects'] },
   { id: 'cursor', label: 'Cursor', root: path.join(HOME, '.cursor'), children: ['projects', 'agents'] },
-  {
-    id: 'kim',
-    label: 'Kim',
-    root: path.join(HOME, 'Library', 'Application Support', 'Kim (Kim)'),
-    children: ['IndexedDB', 'Local Storage'],
-  },
 ]
 
 /** Local apps the process source may look at, and the `/open` allowlist. */

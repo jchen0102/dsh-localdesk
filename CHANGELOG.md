@@ -71,6 +71,12 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 - The "changed" stat now counts rows whose status is changed, so the number matches the visible rows.
 - Sessions without a live id no longer produce a `dsh:session:undefined` row.
 
+## 0.7.1 - 2026-11-30
+
+### Fixed
+
+- Stop watching Kim's data directory from the app-data source: reading Kim through `mycli` updates its DB/WAL mtimes, which made our own polling look like a Kim change. Kim now surfaces only through its unread source.
+
 ## Unreleased
 
 ### Fixed
