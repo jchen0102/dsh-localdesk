@@ -26,7 +26,7 @@ export const name = 'dsh-localdesk'
 
 export const inject = ['webServer', 'connection', 'agents']
 
-const VERSION = '0.7.1'
+const VERSION = '0.8.0'
 const ROUTE = '/dsh-localdesk'
 const STATE_PATH = `${ROUTE}/state`
 const OPEN_PATH = `${ROUTE}/open`
@@ -185,6 +185,7 @@ function readSession(ctx, agent) {
     origin: header.origin === 'subagent' ? 'subagent' : 'session',
     parentSessionId: header.parentSession ? String(header.parentSession) : undefined,
     preset: typeof header.agentPreset === 'string' ? header.agentPreset : undefined,
+    createdAt: typeof header.createdAt === 'number' ? header.createdAt : undefined,
     status: working ? 'running' : 'idle',
     turn: boundary && typeof boundary.lastTurn === 'number' ? boundary.lastTurn : 0,
     model,
@@ -373,6 +374,12 @@ async function scanDsh(ctx, now) {
     }
   }
 
+  const objectiveBySession = new Map()
+  for (const goal of goals.values()) {
+    const sessionId = goal.jump?.sessionId
+    if (sessionId && !objectiveBySession.has(sessionId)) objectiveBySession.set(sessionId, goal.title)
+  }
+
   const labels = jobsByOwnerLabels(sessions)
   const jobs = collectJobs(ctx, agents, labels)
   const schedules = await collectSchedules(ctx, labels)
@@ -385,7 +392,9 @@ async function scanDsh(ctx, now) {
     .map((session) => ({
       kind: 'session',
       key: session.sessionId,
-      title: session.label,
+      title:
+        objectiveBySession.get(session.sessionId) ||
+        `${session.label} · ${dayClock(session.createdAt ?? session.lastEventAt ?? now)}`,
       subtitle: session.cwd,
       status: session.status,
       statusText: session.origin === 'subagent' ? 'subagent' : undefined,
@@ -600,7 +609,7 @@ async function scanMyFlicker(ctx, now, signal) {
     items.push({
       kind: 'session',
       key: row.id,
-      title: baseName(cwd) || `MyFlicker ${shortId(row.id)}`,
+      title: `${baseName(cwd) || `MyFlicker ${shortId(row.id)}`} · ${dayClock(row.newest || now)}`,
       subtitle: cwd,
       status: running && age < MYFLICKER_ACTIVE_MS ? 'running' : age < MYFLICKER_CHANGED_MS ? 'changed' : 'idle',
       meta: cleanMeta(['Claude']),
@@ -745,15 +754,38 @@ function readCodexTail(file, size) {
   return { last, marker }
 }
 
+function firstCodexUserText(text) {
+  for (const line of text.split('\n').slice(0, 200)) {
+    let record
+    try {
+      record = JSON.parse(line)
+    } catch {
+      continue
+    }
+    const payload = record?.payload
+    if (record?.type === 'response_item' && payload?.type === 'message' && payload?.role === 'user') {
+      const part = Array.isArray(payload.content) ? payload.content.find((item) => typeof item?.text === 'string') : undefined
+      if (part?.text) return part.text.replace(/\s+/g, ' ').trim()
+    }
+    if (record?.type === 'event_msg' && payload?.type === 'user_message') {
+      const value = payload.message ?? payload.text
+      if (typeof value === 'string' && value.trim()) return value.replace(/\s+/g, ' ').trim()
+    }
+  }
+  return undefined
+}
+
 function codexFacts(entry) {
   const cached = codexCache.get(entry.file)
   if (cached && cached.size === entry.size && cached.mtime === entry.mtime) return cached
 
   let sessionMeta
+  let firstUserText
   try {
     const head = readSlice(entry.file, 0, Math.min(entry.size, CODEX_HEAD_BYTES))
     const record = firstJsonLine(head)
     if (record?.type === 'session_meta' && record.payload) sessionMeta = record.payload
+    firstUserText = firstCodexUserText(head)
   } catch {}
   const { last, marker } = readCodexTail(entry.file, entry.size)
   const stamp = Date.parse(last?.timestamp ?? '')
@@ -768,6 +800,7 @@ function codexFacts(entry) {
     ordinal: typeof last?.ordinal === 'number' ? last.ordinal : undefined,
     changedAt: Number.isFinite(stamp) ? stamp : entry.mtime,
     marker,
+    firstUserText,
   }
   codexCache.set(entry.file, facts)
   if (codexCache.size > 200) codexCache.clear()
@@ -784,7 +817,9 @@ function scanCodex(now) {
     items.push({
       kind: 'codex',
       key: facts.sessionId,
-      title: baseName(facts.cwd) ?? shortId(facts.sessionId),
+      title: facts.firstUserText
+        ? clip(facts.firstUserText, 80)
+        : `${baseName(facts.cwd) ?? shortId(facts.sessionId)} · ${dayClock(facts.changedAt)}`,
       subtitle: facts.cwd,
       status,
       meta: cleanMeta([
@@ -1019,38 +1054,42 @@ function loadSourceSettings() {
 
 const REVIEWED_FILE = path.join(SNAPSHOT_DIR, 'reviewed.json')
 const REVIEW_TTL_MS = 30 * 24 * 60 * 60 * 1000
+const REVIEW_WINDOW_MS = 72 * 60 * 60 * 1000
 
-function loadReviewed() {
+function loadReviewState() {
   try {
     const raw = JSON.parse(fs.readFileSync(REVIEWED_FILE, 'utf8'))
-    const out = {}
+    const items = {}
     if (raw && typeof raw.items === 'object' && raw.items !== null) {
       for (const [id, at] of Object.entries(raw.items)) {
-        if (typeof at === 'number' && Date.now() - at < REVIEW_TTL_MS) out[id] = at
+        if (typeof at === 'number' && Date.now() - at < REVIEW_TTL_MS) items[id] = at
       }
     }
-    return out
+    return { items, baselineAt: typeof raw?.baselineAt === 'number' ? raw.baselineAt : Date.now() }
   } catch {
-    return {}
+    return { items: {}, baselineAt: Date.now() }
   }
 }
 
-let reviewed = loadReviewed()
+let reviewState = loadReviewState()
+if (!fs.existsSync(REVIEWED_FILE)) saveReviewState()
 
-function saveReviewed() {
+function saveReviewState() {
   try {
     fs.mkdirSync(SNAPSHOT_DIR, { recursive: true, mode: 0o700 })
     const tmp = `${REVIEWED_FILE}.${process.pid}.tmp`
-    fs.writeFileSync(tmp, JSON.stringify({ items: reviewed }), { mode: 0o600 })
+    fs.writeFileSync(tmp, JSON.stringify(reviewState), { mode: 0o600 })
     fs.renameSync(tmp, REVIEWED_FILE)
   } catch {}
 }
 
-function needsReview(item) {
+function needsReview(item, now) {
   if (item.status !== 'done' && item.status !== 'failed') return false
-  const at = reviewed[item.id]
-  if (typeof at !== 'number') return true
-  return typeof item.changedAt === 'number' && item.changedAt > at
+  if (typeof item.changedAt !== 'number') return true
+  if (now - item.changedAt > REVIEW_WINDOW_MS) return false
+  if (item.changedAt <= reviewState.baselineAt) return false
+  const at = reviewState.items[item.id]
+  return typeof at !== 'number' || item.changedAt > at
 }
 
 let sourceSettings = loadSourceSettings()
@@ -1105,6 +1144,18 @@ function writeSnapshot(state) {
     fs.writeFileSync(tmp, text, { mode: 0o600 })
     fs.renameSync(tmp, SNAPSHOT_FILE)
   } catch {}
+}
+
+function dayClock(ms) {
+  const date = new Date(ms)
+  const hh = String(date.getHours()).padStart(2, '0')
+  const mm = String(date.getMinutes()).padStart(2, '0')
+  const now = new Date()
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate()
+  return sameDay ? `${hh}:${mm}` : `${date.getMonth() + 1}-${date.getDate()} ${hh}:${mm}`
 }
 
 function withTimeout(promise, ms, label) {
@@ -1202,9 +1253,11 @@ async function readState(ctx) {
   }
 
   const allItems = sections.flatMap((section) => section.items)
-  for (const item of allItems) item.needsReview = needsReview(item)
+  for (const item of allItems) item.needsReview = needsReview(item, now)
   const recentlyChanged = allItems.filter((item) => item.status === 'changed').length
   const pendingReview = allItems.filter((item) => item.needsReview).length
+  const executing = allItems.filter((item) => item.status === 'running' && item.source !== 'process').length
+  const apps = allItems.filter((item) => item.status === 'running' && item.source === 'process').length
   const okSources = reports.filter((report) => report.meta.health.status !== 'error').length
 
   const snapshotSource = {
@@ -1212,6 +1265,8 @@ async function readState(ctx) {
     stats: {
       items: sections.reduce((total, section) => total + section.count, 0),
       running: allItems.filter((item) => item.status === 'running').length,
+      executing,
+      apps,
       waiting: allItems.filter((item) => item.status === 'waiting').length,
       changed: recentlyChanged,
       review: pendingReview,
@@ -1231,6 +1286,8 @@ async function readState(ctx) {
     stats: {
       items: sections.reduce((total, section) => total + section.count, 0),
       running: allItems.filter((item) => item.status === 'running').length,
+      executing,
+      apps,
       waiting: allItems.filter((item) => item.status === 'waiting').length,
       changed: recentlyChanged,
       review: pendingReview,
@@ -1379,15 +1436,15 @@ export function apply(ctx) {
                 const state = await readState(ctx)
                 const at = Date.now()
                 for (const section of state.sections) {
-                  for (const item of section.items) if (item.needsReview) reviewed[item.id] = at
+                  for (const item of section.items) if (item.needsReview) reviewState.items[item.id] = at
                 }
-                saveReviewed()
+                saveReviewState()
                 return sendJson(res, 200, { ok: true, reviewed: at })
               }
               const id = String(body?.id ?? '')
               if (!id) return sendJson(res, 400, { error: 'invalid id' })
-              reviewed[id] = Date.now()
-              saveReviewed()
+              reviewState.items[id] = Date.now()
+              saveReviewState()
               return sendJson(res, 200, { ok: true })
             }
             if (path === OPEN_PATH) {

@@ -16,6 +16,12 @@ const ROOT = new URL('..', import.meta.url).pathname
 
 /* A fake home so the filesystem sources are deterministic and touch no real data. */
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-localdesk-probe-'))
+fs.mkdirSync(path.join(HOME, 'Library', 'Application Support', 'dsh-localdesk'), { recursive: true })
+fs.writeFileSync(
+  path.join(HOME, 'Library', 'Application Support', 'dsh-localdesk', 'reviewed.json'),
+  JSON.stringify({ items: {}, baselineAt: 0 }),
+  { mode: 0o600 },
+)
 process.env.DSH_LOCALDESK_HOME = HOME
 const codexDir = path.join(HOME, '.codex', 'sessions', '2026', '11', '23')
 fs.mkdirSync(codexDir, { recursive: true })
@@ -314,12 +320,14 @@ check(
 )
 check('stats items counted', state.stats.items === 17, JSON.stringify(state.stats))
 check('stats running counted', state.stats.running === 8, JSON.stringify(state.stats))
+check('stats executing excludes app processes', state.stats.executing === 6, JSON.stringify(state.stats))
+check('stats apps counted separately', state.stats.apps === 2, JSON.stringify(state.stats))
 check('stats waiting counted', state.stats.waiting === 1, JSON.stringify(state.stats))
 check('changed rows counted', state.stats.changed === 4, JSON.stringify(state.stats))
 const snapFile = path.join(HOME, 'Library', 'Application Support', 'dsh-localdesk', 'status.json')
 const snap = JSON.parse(fs.readFileSync(snapFile, 'utf8'))
 check('desktop snapshot written', snap.schema === 1 && typeof snap.at === 'number' && snap.items.length > 0, JSON.stringify({ schema: snap.schema, items: snap.items?.length }))
-check('desktop snapshot carries stats', typeof snap.stats.running === 'number' && typeof snap.stats.changed === 'number')
+check('desktop snapshot carries stats', typeof snap.stats.running === 'number' && typeof snap.stats.executing === 'number' && typeof snap.stats.apps === 'number' && typeof snap.stats.changed === 'number')
 check('desktop snapshot carries review state', typeof snap.stats.review === 'number' && snap.items.every((item) => typeof item.needsReview === 'boolean'), JSON.stringify(snap.stats))
 
 check('all eight sources accounted for', state.stats.sourcesOk === 8 && state.stats.sourcesTotal === 8, JSON.stringify(state.stats))
@@ -343,7 +351,7 @@ check('pgrep argv is fixed', host.subprocess.spawned.some((argv) => argv.some((p
 
 const flickerItems = state.sections.find((section) => section.id === 'myflicker:session')?.items ?? []
 check('myflicker session found', flickerItems.length === 1, JSON.stringify(flickerItems.map((item) => item.title)))
-check('myflicker title is the workspace basename', flickerItems[0]?.title === 'flicker-proj', JSON.stringify(flickerItems[0]?.title))
+check('myflicker title is the workspace basename', String(flickerItems[0]?.title ?? '').startsWith('flicker-proj'), JSON.stringify(flickerItems[0]?.title))
 check('myflicker session reports running', flickerItems[0]?.status === 'running', String(flickerItems[0]?.status))
 check('myflicker row opens the app', flickerItems[0]?.jump?.kind === 'app' && flickerItems[0].jump.app === 'MyFlicker', JSON.stringify(flickerItems[0]?.jump))
 const discovered = state.sections.find((section) => section.id === 'discovered:app')?.items ?? []
@@ -355,18 +363,18 @@ const flickerSource = state.sources.find((source) => source.id === 'myflicker')
 check('myflicker source is healthy', flickerSource?.health?.status === 'ok', JSON.stringify(flickerSource?.health))
 
 const codexItems = state.sections.find((section) => section.id === 'codex:codex')?.items ?? []
-check('codex session listed', codexItems[0]?.title === 'project-x', JSON.stringify(codexItems[0]))
+check('codex session listed', String(codexItems[0]?.title ?? '').startsWith('project-x'), JSON.stringify(codexItems[0]))
 check('codex running from task_started', codexItems[0]?.status === 'running', JSON.stringify(codexItems[0]?.status))
 check('codex meta counts events', (codexItems[0]?.meta ?? []).some((line) => line.includes('2 events')), JSON.stringify(codexItems[0]?.meta))
 check(
   'stale task_started is not reported as running',
-  codexItems.find((item) => item.title === 'stale-proj')?.status === 'idle',
-  JSON.stringify(codexItems.find((item) => item.title === 'stale-proj')),
+  codexItems.find((item) => String(item.title ?? '').startsWith('stale-proj'))?.status === 'idle',
+  JSON.stringify(codexItems.find((item) => String(item.title ?? '').startsWith('stale-proj'))),
 )
 check(
   'old completed task is reported as done',
-  codexItems.find((item) => item.title === 'done-proj')?.status === 'done',
-  JSON.stringify(codexItems.find((item) => item.title === 'done-proj')),
+  codexItems.find((item) => String(item.title ?? '').startsWith('done-proj'))?.status === 'done',
+  JSON.stringify(codexItems.find((item) => String(item.title ?? '').startsWith('done-proj'))),
 )
 const channelItems = state.sections.find((section) => section.id === 'wechat:channel')?.items ?? []
 check('wechat peer listed', channelItems[0]?.title === 'peer1', JSON.stringify(channelItems[0]))
@@ -601,7 +609,7 @@ check(
   'section titles localized',
   ['会话', '后台作业', '定时任务', '目标', '团队任务', 'Codex 会话', '微信渠道', '应用数据变动', '本机应用'].every((label) => rendered.includes(label)),
 )
-check('stats localized', rendered.includes('5 分钟变动') && rendered.includes('源'))
+check('stats localized', rendered.includes('待 review') && rendered.includes('执行中') && rendered.includes('源'))
 check('row content rendered', rendered.some((line) => line.includes('pnpm -r test')))
 check('source scope label rendered', rendered.includes('本进程') && rendered.includes('本机'))
 check('open failure notice absent initially', !rendered.includes('打不开目标'))
@@ -618,7 +626,7 @@ const processRows = collect(render(state), (node) => node.props?.role === 'butto
 check('process rows carry pid meta', processRows.length >= 1)
 
 const queryText = text(render(state, { query: 'project-x' }))
-check('search narrows to matching items', queryText.includes('project-x') && !queryText.includes('pnpm -r test'))
+check('search narrows to matching items', queryText.some((line) => line.includes('project-x')) && !queryText.some((line) => line.includes('pnpm -r test')))
 check('search keeps the matched section title', queryText.includes('Codex 会话'))
 const runningText = text(render(state, { filter: 'running' }))
 check('running filter hides waiting items', runningText.includes('写 Host 汇总路由') && !runningText.includes('补空状态'))
@@ -660,7 +668,7 @@ function renderIsland(data, expanded) {
 const islandCollapsed = renderIsland(state, false)
 const collapsedText = text(islandCollapsed)
 check('island renders when there is work', Boolean(islandCollapsed))
-check('island shows run/wait/chg counts', ['8', '1'].every((value) => collapsedText.includes(value)) && collapsedText.includes('运行中'), collapsedText.join('|'))
+check('island shows review/exec/wait counts', ['6', '1'].every((value) => collapsedText.includes(value)) && collapsedText.includes('执行中'), collapsedText.join('|'))
 check('island pill is a button', collect(islandCollapsed, (node) => node.type === 'button').length === 1)
 
 const islandExpanded = renderIsland(state, true)
@@ -683,7 +691,7 @@ check('island hides itself when empty', islandEmpty === null)
 ReactState.queue = [undefined, false, true, { status: 'ready', data: state, error: null, at: now }, undefined]
 const previewEl = overlay.component({ ctx: slotCtx })
 const previewText = text(previewEl.type(previewEl.props))
-check('island hover preview names the counts and the action', previewText.some((line) => line.includes('点击展开')) && previewText.some((line) => line.includes('运行中')), previewText.join('|'))
+check('island hover preview names the counts and the action', previewText.some((line) => line.includes('点击展开')) && previewText.some((line) => line.includes('执行中')), previewText.join('|'))
 
 const staleIsland = text(renderIsland({ ...state, version: '0.0.9' }, false))
 check('island names a stale Host instead of a bare dot', staleIsland.some((line) => line.includes('重启生效')), staleIsland.join('|'))

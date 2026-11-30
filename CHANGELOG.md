@@ -77,6 +77,14 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 
 - Stop watching Kim's data directory from the app-data source: reading Kim through `mycli` updates its DB/WAL mtimes, which made our own polling look like a Kim change. Kim now surfaces only through its unread source.
 
+## 0.8.0 - 2026-11-30
+
+### Changed
+
+- Titles are identifiable: DSH sessions use the active goal's objective (or `label · HH:mm`), Codex sessions use the first user message (or `label · time`), MyFlicker sessions carry a time suffix. The duplicated `vibecoding` / `jason` rows are gone.
+- Review queue starts clean: only completed/failed items from the last 72 hours and after the first install count; historical completions are treated as already seen. `reviewed.json` now carries `baselineAt`.
+- Stats are split: **To review / Executing / Waiting on me / Apps open**. Executing excludes the process source, so open apps no longer inflate the number. The desktop island and panel follow the same four counts.
+
 ## Unreleased
 
 ### Fixed

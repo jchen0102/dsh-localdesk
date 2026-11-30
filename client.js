@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
     const NS = 'dsh-localdesk'
-    const VERSION = '0.7.1'
+    const VERSION = '0.8.0'
     const POLL_MS = 2500
 
     const EN = {
@@ -28,6 +28,9 @@ window.__ModuleLoader__.load({
       emptyHint: 'Sessions, jobs, schedules, goals, Team tasks and local apps appear here once they exist.',
       statItems: 'Items',
       statRunning: 'Running',
+      statExecuting: 'Executing',
+      statWaitingMe: 'Waiting on me',
+      statApps: 'Apps open',
       statWaiting: 'Waiting',
       statChanged: 'Changed 5m',
       statSources: 'Sources',
@@ -80,8 +83,9 @@ window.__ModuleLoader__.load({
       hidden: 'more not shown',
       footer: 'Read-only · refreshes every 2.5s',
       islandTitle: 'My desk',
-      islandRun: 'running',
-      islandWait: 'waiting',
+      islandRun: 'executing',
+      islandWait: 'waiting on me',
+      islandReview: 'to review',
       islandChanged: 'changed',
       islandOpen: 'Open desk',
       islandHint: 'Esc to close',
@@ -117,6 +121,9 @@ window.__ModuleLoader__.load({
       emptyHint: '会话、作业、定时任务、目标、团队任务和本机应用一出现，就会列在这里。',
       statItems: '条目',
       statRunning: '运行中',
+      statExecuting: '执行中',
+      statWaitingMe: '等我',
+      statApps: '应用开着',
       statWaiting: '等待',
       statChanged: '5 分钟变动',
       statSources: '源',
@@ -168,8 +175,9 @@ window.__ModuleLoader__.load({
       hidden: '条未显示',
       footer: '只读 · 每 2.5 秒刷新一次',
       islandTitle: '我的工作台',
-      islandRun: '运行中',
-      islandWait: '等待',
+      islandRun: '执行中',
+      islandWait: '等我',
+      islandReview: '待 review',
       islandChanged: '有变动',
       islandOpen: '打开工作台',
       islandHint: 'Esc 收起',
@@ -628,11 +636,10 @@ window.__ModuleLoader__.load({
             h(
               'div',
               { className: 'md-stats', key: 'stats' },
-              stat(t('statItems'), stats.items),
-              stat(t('statRunning'), stats.running, (stats.running ?? 0) > 0 ? SUCCESS : undefined),
-              stat(t('statWaiting'), stats.waiting, (stats.waiting ?? 0) > 0 ? WARN : undefined),
-              stat(t('statChanged'), stats.changed),
-              stat(t('review'), stats.review),
+              stat(t('review'), stats.review, (stats.review ?? 0) > 0 ? WARN : undefined),
+              stat(t('statExecuting'), stats.executing, (stats.executing ?? 0) > 0 ? SUCCESS : undefined),
+              stat(t('statWaitingMe'), stats.waiting, (stats.waiting ?? 0) > 0 ? WARN : undefined),
+              stat(t('statApps'), stats.apps),
               stat(t('statSources'), `${stats.sourcesOk ?? 0}/${stats.sourcesTotal ?? 0}`),
             ),
           )
@@ -863,20 +870,23 @@ window.__ModuleLoader__.load({
         const items = []
         for (const section of sections) for (const item of section.items ?? []) items.push(item)
         items.sort((a, b) => {
-          const rank = (status) => (status === 'running' ? 0 : status === 'waiting' ? 1 : status === 'changed' ? 2 : 3)
-          if (rank(a.status) !== rank(b.status)) return rank(a.status) - rank(b.status)
+          const rank = (item) => (item.needsReview ? 0 : item.status === 'running' ? 1 : item.status === 'waiting' ? 2 : item.status === 'changed' ? 3 : 4)
+          if (rank(a) !== rank(b)) return rank(a) - rank(b)
           return (b.changedAt ?? 0) - (a.changedAt ?? 0)
         })
         const top = items.slice(0, 5)
 
         const metrics = []
-        if (stats.running) metrics.push(['run', stats.running])
+        if (stats.review) metrics.push(['review', stats.review])
+        if (stats.executing) metrics.push(['run', stats.executing])
         if (stats.waiting) metrics.push(['wait', stats.waiting])
-        if (stats.changed) metrics.push(['changed', stats.changed])
+        if (metrics.length === 0 && stats.changed) metrics.push(['changed', stats.changed])
         if (metrics.length === 0) metrics.push(['total', total])
 
         const metricLabel = (key) =>
-          key === 'run'
+          key === 'review'
+            ? t('islandReview')
+            : key === 'run'
             ? t('islandRun')
             : key === 'wait'
               ? t('islandWait')
@@ -922,7 +932,11 @@ window.__ModuleLoader__.load({
         )
 
         const previewItem = top[0]
-        const previewLine = [stats.running ? `${stats.running} ${t('islandRun')}` : '', stats.changed ? `${stats.changed} ${t('islandChanged')}` : '']
+        const previewLine = [
+          stats.review ? `${stats.review} ${t('islandReview')}` : '',
+          stats.executing ? `${stats.executing} ${t('islandRun')}` : '',
+          stats.waiting ? `${stats.waiting} ${t('islandWait')}` : '',
+        ]
           .filter(Boolean)
           .join(' · ')
         const preview =

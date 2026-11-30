@@ -12,6 +12,8 @@ struct Snapshot: Decodable {
         let waiting: Int?
         let changed: Int?
         let review: Int?
+        let executing: Int?
+        let apps: Int?
     }
     struct Jump: Decodable {
         let kind: String?
@@ -89,7 +91,7 @@ final class IslandView: NSView {
     private var rows: [Snapshot.Item] = []
     private var downPoint: NSPoint?
 
-    let collapsedSize = NSSize(width: 268, height: 34)
+    let collapsedSize = NSSize(width: 282, height: 34)
     var onResize: ((CGFloat) -> Void)?
 
     override var isFlipped: Bool { true }
@@ -134,8 +136,8 @@ final class IslandView: NSView {
         }
         var metrics: [(String, Int)] = []
         if let review = snap.stats.review, review > 0 { metrics.append(("待 review", review)) }
-        if let running = snap.stats.running, running > 0 { metrics.append(("运行中", running)) }
-        if let waiting = snap.stats.waiting, waiting > 0 { metrics.append(("等待", waiting)) }
+        if let executing = snap.stats.executing, executing > 0 { metrics.append(("执行中", executing)) }
+        if let waiting = snap.stats.waiting, waiting > 0 { metrics.append(("等我", waiting)) }
         if metrics.isEmpty, let changed = snap.stats.changed, changed > 0 { metrics.append(("有变动", changed)) }
         if metrics.isEmpty { metrics.append(("条目", snap.stats.items ?? 0)) }
         for (index, metric) in metrics.enumerated() {
