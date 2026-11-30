@@ -316,6 +316,11 @@ check('stats items counted', state.stats.items === 17, JSON.stringify(state.stat
 check('stats running counted', state.stats.running === 8, JSON.stringify(state.stats))
 check('stats waiting counted', state.stats.waiting === 1, JSON.stringify(state.stats))
 check('changed-in-5m counted', state.stats.changed === 9, JSON.stringify(state.stats))
+const snapFile = path.join(HOME, 'Library', 'Application Support', 'dsh-localdesk', 'status.json')
+const snap = JSON.parse(fs.readFileSync(snapFile, 'utf8'))
+check('desktop snapshot written', snap.schema === 1 && typeof snap.at === 'number' && snap.items.length > 0, JSON.stringify({ schema: snap.schema, items: snap.items?.length }))
+check('desktop snapshot carries stats', typeof snap.stats.running === 'number' && typeof snap.stats.changed === 'number')
+
 check('all seven sources healthy', state.stats.sourcesOk === 7 && state.stats.sourcesTotal === 7, JSON.stringify(state.stats))
 const sessionItems = state.sections.find((section) => section.id === 'dsh:session')?.items ?? []
 check(

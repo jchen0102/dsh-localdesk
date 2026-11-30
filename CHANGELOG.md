@@ -39,6 +39,14 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 
 - Auto-discovery source: scans `~/Library/Application Support`, keeps up to six directories whose files changed in the last six hours, and lists the app name and newest activity. Known apps (discovery excludes browsers, editors, and the sources above) are skipped; only directory names and mtimes are read, never file contents. Discovered rows have no jump.
 
+## 0.5.0 - 2026-11-30
+
+### Added
+
+- Desktop island helper for macOS (`helper/`): a borderless always-on-top pill that shows the same counts outside the DSH window, expands to the top five rows, opens the app for app rows and DSH otherwise. It hides itself when DSH is frontmost (the in-page island takes over) or when the snapshot stops arriving, and installs as a LaunchAgent with `helper/install.sh`.
+- The Host writes `~/Library/Application Support/dsh-localdesk/status.json` every three seconds (atomic rename, mode 0600, only its own cache directory) for the helper to read.
+- The published package now includes the helper sources and scripts.
+
 ## Unreleased
 
 ### Fixed

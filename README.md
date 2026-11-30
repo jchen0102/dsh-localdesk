@@ -4,6 +4,17 @@ A read-only observatory for your machine: what is running right now, and what ju
 
 ![My desk: header, summary and the island](assets/hero.png)
 
+## Desktop island (macOS)
+
+The in-window island only exists while the DSH window is visible. For a system-wide pill, install the helper:
+
+```bash
+bash helper/install.sh     # builds the Swift helper and loads a LaunchAgent
+bash helper/uninstall.sh   # removes the LaunchAgent and the binary
+```
+
+The helper reads `~/Library/Application Support/dsh-localdesk/status.json` (written by the Host every three seconds, mode 0600), hides when DSH is frontmost or when the snapshot stops arriving, and opens the owning app (or DSH) when a row is clicked. It is a locally built, unsigned binary; removing it is a one-liner.
+
 ## What it shows (0.4.1 / P4)
 
 | Section | Source | Per row |

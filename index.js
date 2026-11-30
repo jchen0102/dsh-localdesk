@@ -26,7 +26,7 @@ export const name = 'dsh-localdesk'
 
 export const inject = ['webServer', 'connection', 'agents']
 
-const VERSION = '0.4.5'
+const VERSION = '0.5.0'
 const ROUTE = '/dsh-localdesk'
 const STATE_PATH = `${ROUTE}/state`
 const OPEN_PATH = `${ROUTE}/open`
@@ -64,6 +64,9 @@ const MYFLICKER_MAX = 24
 const MYFLICKER_ACTIVE_MS = 3 * 60 * 1000
 const MYFLICKER_CHANGED_MS = 10 * 60 * 1000
 const APP_SUPPORT = path.join(HOME, 'Library', 'Application Support')
+const SNAPSHOT_DIR = path.join(APP_SUPPORT, 'dsh-localdesk')
+const SNAPSHOT_FILE = path.join(SNAPSHOT_DIR, 'status.json')
+const SNAPSHOT_ITEMS = 24
 const DISCOVERY_MAX = 6
 const DISCOVERY_WINDOW_MS = 6 * 60 * 60 * 1000
 const DISCOVERY_EXCLUDE = /^(Google|Chrome|Chromium|Firefox|Safari|Slack|Discord|Code|Cursor|Claude|WeChat|Kim|MyFlicker|DeepSeek|com\.apple|MobileSync|Adobe|Microsoft|Zoom|Spotify|Logitech|Alfred|iTerm2|Warp|Postman)/i
@@ -938,6 +941,45 @@ function sourceList(ctx) {
   ]
 }
 
+/** Keep the always-on-top helper fed; only our own cache dir is written. */
+let snapshotJSON = ''
+
+function writeSnapshot(state) {
+  try {
+    const items = []
+    for (const section of state.sections) {
+      for (const item of section.items) {
+        items.push({
+          id: `${item.source}:${item.kind}:${item.key}`,
+          title: item.title,
+          kind: item.kind,
+          source: item.source,
+          status: item.status,
+          statusText: item.statusText,
+          changedAt: item.changedAt,
+          jump: item.jump,
+        })
+        if (items.length >= SNAPSHOT_ITEMS) break
+      }
+      if (items.length >= SNAPSHOT_ITEMS) break
+    }
+    const payload = {
+      schema: 1,
+      at: Date.now(),
+      instance: process.pid,
+      stats: state.stats,
+      items,
+    }
+    const text = JSON.stringify(payload)
+    if (text === snapshotJSON) return
+    snapshotJSON = text
+    fs.mkdirSync(SNAPSHOT_DIR, { recursive: true, mode: 0o700 })
+    const tmp = `${SNAPSHOT_FILE}.${process.pid}.tmp`
+    fs.writeFileSync(tmp, text, { mode: 0o600 })
+    fs.renameSync(tmp, SNAPSHOT_FILE)
+  } catch {}
+}
+
 function withTimeout(promise, ms, label) {
   let timer
   const timeout = new Promise((_, reject) => {
@@ -1038,6 +1080,17 @@ async function readState(ctx) {
   ).length
   const okSources = reports.filter((report) => report.meta.health.status !== 'error').length
 
+  const snapshotSource = {
+    sections,
+    stats: {
+      items: sections.reduce((total, section) => total + section.count, 0),
+      running: allItems.filter((item) => item.status === 'running').length,
+      waiting: allItems.filter((item) => item.status === 'waiting').length,
+      changed: recentlyChanged,
+    },
+  }
+  writeSnapshot(snapshotSource)
+
   return {
     version: VERSION,
     generatedAt: Date.now(),
@@ -1102,6 +1155,17 @@ async function runOpen(ctx, body) {
 }
 
 export function apply(ctx) {
+  // Feed the desktop helper even when no browser tab is polling.
+  ctx.effect(() => {
+    const tick = () => {
+      Promise.resolve(readState(ctx)).catch(() => {})
+    }
+    tick()
+    const timer = setInterval(tick, 3000)
+    if (typeof timer.unref === 'function') timer.unref()
+    return () => clearInterval(timer)
+  })
+
   const jobsService = ctx.get('jobs')
   if (jobsService && typeof jobsService.events?.subscribe === 'function') {
     ctx.effect(
