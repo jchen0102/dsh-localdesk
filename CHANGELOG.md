@@ -26,6 +26,13 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 - README now carries a real window screenshot of the desk header (`assets/hero.png`); the PNG is included in the published package.
 - Island: metric labels are full words ("运行中" / "有变动") instead of abbreviations, hovering shows a small preview with the counts and the most relevant row, and decorative animations (sheen, breathing dot, gradients) are gone. The desk keeps the native DSH surface with a hover accent on rows.
 
+## 0.4.4 - 2026-11-24
+
+### Added
+
+- MyFlicker source: reads `~/.myflicker/sessions/*` (workspace name, last activity, Claude transcript timestamps) and shows one row per session. A session is `running` while MyFlicker is open and the session changed in the last three minutes. Clicking a row opens MyFlicker through the existing allowlist.
+- The source is optional: machines without MyFlicker simply see no section instead of an error.
+
 ## Unreleased
 
 ### Fixed

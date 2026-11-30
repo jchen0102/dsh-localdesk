@@ -62,6 +62,13 @@ fs.writeFileSync(
 fs.writeFileSync(path.join(HOME, '.dsh', 'channel-wechat', 'log', 'channel.log'), '[channel-wechat] polling\n')
 fs.mkdirSync(path.join(HOME, '.claude', 'sessions'), { recursive: true })
 fs.writeFileSync(path.join(HOME, '.claude', 'sessions', 'a.jsonl'), '{}\n')
+const flicker = path.join(HOME, '.myflicker', 'sessions', 'flick-0001')
+fs.mkdirSync(path.join(flicker, 'checkpoints'), { recursive: true })
+fs.mkdirSync(path.join(flicker, 'message'), { recursive: true })
+fs.mkdirSync(path.join(flicker, 'claude-session'), { recursive: true })
+fs.writeFileSync(path.join(flicker, 'checkpoints', 'registry.json'), JSON.stringify({ version: 1, sessionId: 'flick-0001', cwd: '/tmp/flicker-proj' }))
+fs.writeFileSync(path.join(flicker, 'message', 'cache.jsonl'), '{}\n')
+fs.writeFileSync(path.join(flicker, 'claude-session', 'x.jsonl'), '{}\n')
 fs.mkdirSync(path.join(HOME, '.cursor', 'projects', 'p1'), { recursive: true })
 fs.writeFileSync(path.join(HOME, '.cursor', 'projects', 'p1', 'state.json'), '{}\n')
 const failures = []
@@ -174,6 +181,7 @@ const PGREP = new Map([
   ['DeepSeek Harness.app', { code: 0, text: '4242 /Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness\n' }],
   ['Kim.app', { code: 1, text: '' }],
   ['WeChat.app', { code: 0, text: '5151 /Applications/WeChat.app/Contents/MacOS/WeChat\n5252 /Applications/WeChat.app/Contents/MacOS/WeChatAppEx\n' }],
+  ['MyFlicker.app', { code: 0, text: '48117 /Applications/MyFlicker.app/Contents/MacOS/MyFlicker\n' }],
 ])
 
 function makeSubprocess(options = {}) {
@@ -294,14 +302,14 @@ check('state carries the Host version', state.version === packageVersion, `${sta
 const sectionIds = state.sections.map((section) => section.id)
 check(
   'all nine sections present',
-  ['dsh:session', 'dsh:job', 'dsh:schedule', 'dsh:goal', 'dsh:team-task', 'codex:codex', 'wechat:channel', 'files:file', 'process:process'].every((id) => sectionIds.includes(id)),
+  ['dsh:session', 'dsh:job', 'dsh:schedule', 'dsh:goal', 'dsh:team-task', 'codex:codex', 'myflicker:session', 'wechat:channel', 'files:file', 'process:process'].every((id) => sectionIds.includes(id)),
   sectionIds.join(','),
 )
-check('stats items counted', state.stats.items === 15, JSON.stringify(state.stats))
-check('stats running counted', state.stats.running === 7, JSON.stringify(state.stats))
+check('stats items counted', state.stats.items === 16, JSON.stringify(state.stats))
+check('stats running counted', state.stats.running === 8, JSON.stringify(state.stats))
 check('stats waiting counted', state.stats.waiting === 1, JSON.stringify(state.stats))
-check('changed-in-5m counted', state.stats.changed === 7, JSON.stringify(state.stats))
-check('all five sources healthy', state.stats.sourcesOk === 5, JSON.stringify(state.stats))
+check('changed-in-5m counted', state.stats.changed === 8, JSON.stringify(state.stats))
+check('all six sources healthy', state.stats.sourcesOk === 6 && state.stats.sourcesTotal === 6, JSON.stringify(state.stats))
 const sessionItems = state.sections.find((section) => section.id === 'dsh:session')?.items ?? []
 check(
   'session item carries jump',
@@ -319,6 +327,14 @@ check('process item for allowlisted app', processItems.some((item) => item.title
 check('process item carries app jump', processItems[0]?.jump?.kind === 'app', JSON.stringify(processItems[0]?.jump))
 check('process item has no changedAt', processItems.every((item) => item.changedAt === undefined))
 check('pgrep argv is fixed', host.subprocess.spawned.length >= 1 && host.subprocess.spawned[0].includes('-f'), JSON.stringify(host.subprocess.spawned[0]))
+
+const flickerItems = state.sections.find((section) => section.id === 'myflicker:session')?.items ?? []
+check('myflicker session found', flickerItems.length === 1, JSON.stringify(flickerItems.map((item) => item.title)))
+check('myflicker title is the workspace basename', flickerItems[0]?.title === 'flicker-proj', JSON.stringify(flickerItems[0]?.title))
+check('myflicker session reports running', flickerItems[0]?.status === 'running', String(flickerItems[0]?.status))
+check('myflicker row opens the app', flickerItems[0]?.jump?.kind === 'app' && flickerItems[0].jump.app === 'MyFlicker', JSON.stringify(flickerItems[0]?.jump))
+const flickerSource = state.sources.find((source) => source.id === 'myflicker')
+check('myflicker source is healthy', flickerSource?.health?.status === 'ok', JSON.stringify(flickerSource?.health))
 
 const codexItems = state.sections.find((section) => section.id === 'codex:codex')?.items ?? []
 check('codex session listed', codexItems[0]?.title === 'project-x', JSON.stringify(codexItems[0]))
@@ -358,6 +374,8 @@ const openRoute = route
 const appOk = await call(openRoute, makeReq('/dsh-localdesk/open', 'POST', JSON.stringify({ kind: 'app', app: 'Kim' })))
 check('allowlisted app opens', appOk.statusCode === 200, appOk.body)
 check('open argv uses app name', host.subprocess.spawned.some((argv) => argv.includes('-a') && argv.includes('Kim')), JSON.stringify(host.subprocess.spawned.at(-1)))
+const flickerOpen = await call(openRoute, makeReq('/dsh-localdesk/open', 'POST', JSON.stringify({ kind: 'app', app: 'MyFlicker' })))
+check('myflicker opens through the allowlist', flickerOpen.statusCode === 200 && host.subprocess.spawned.some((argv) => argv.includes('-a') && argv.includes('MyFlicker')), flickerOpen.body)
 const appBad = await call(openRoute, makeReq('/dsh-localdesk/open', 'POST', JSON.stringify({ kind: 'app', app: 'Terminal' })))
 check('unlisted app rejected', appBad.statusCode === 400, appBad.body)
 const urlOk = await call(openRoute, makeReq('/dsh-localdesk/open', 'POST', JSON.stringify({ kind: 'url', url: 'https://example.com/x' })))
@@ -595,7 +613,7 @@ function renderIsland(data, expanded) {
 const islandCollapsed = renderIsland(state, false)
 const collapsedText = text(islandCollapsed)
 check('island renders when there is work', Boolean(islandCollapsed))
-check('island shows run/wait/chg counts', ['7', '1'].every((value) => collapsedText.includes(value)) && collapsedText.includes('运行中'), collapsedText.join('|'))
+check('island shows run/wait/chg counts', ['8', '1'].every((value) => collapsedText.includes(value)) && collapsedText.includes('运行中'), collapsedText.join('|'))
 check('island pill is a button', collect(islandCollapsed, (node) => node.type === 'button').length === 1)
 
 const islandExpanded = renderIsland(state, true)

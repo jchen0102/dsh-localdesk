@@ -26,7 +26,7 @@ export const name = 'dsh-localdesk'
 
 export const inject = ['webServer', 'connection', 'agents']
 
-const VERSION = '0.4.3'
+const VERSION = '0.4.4'
 const ROUTE = '/dsh-localdesk'
 const STATE_PATH = `${ROUTE}/state`
 const OPEN_PATH = `${ROUTE}/open`
@@ -45,6 +45,7 @@ const SECTION_ORDER = [
   ['dsh', 'goal'],
   ['dsh', 'team-task'],
   ['codex', 'codex'],
+  ['myflicker', 'session'],
   ['wechat', 'channel'],
   ['files', 'file'],
   ['process', 'process'],
@@ -57,6 +58,10 @@ const SECTION_ORDER = [
 const HOME = process.env.DSH_LOCALDESK_HOME || os.homedir()
 const CODEX_ROOT = path.join(HOME, '.codex', 'sessions')
 const CHANNEL_ROOT = path.join(HOME, '.dsh', 'channel-wechat')
+const MYFLICKER_SESSIONS = path.join(HOME, '.myflicker', 'sessions')
+const MYFLICKER_MAX = 24
+const MYFLICKER_ACTIVE_MS = 3 * 60 * 1000
+const MYFLICKER_CHANGED_MS = 10 * 60 * 1000
 const CODEX_FILES = 12
 const CODEX_TAIL_BYTES = 65536
 const CODEX_HEAD_BYTES = 262144
@@ -79,6 +84,7 @@ const PROCESS_TARGETS = [
   { name: 'DeepSeek Harness', pattern: 'DeepSeek Harness.app', bundle: 'DeepSeek Harness' },
   { name: 'Kim', pattern: 'Kim.app', bundle: 'Kim' },
   { name: 'WeChat', pattern: 'WeChat.app', bundle: 'WeChat' },
+  { name: 'MyFlicker', pattern: 'MyFlicker.app', bundle: 'MyFlicker', scan: false },
 ]
 
 /** jobId → JobView, folded from the registry's own cross-owner events. */
@@ -420,6 +426,7 @@ async function scanProcess(ctx, now, signal) {
 
   const items = []
   for (const target of PROCESS_TARGETS) {
+    if (target.scan === false) continue
     let result
     try {
       result = await runAllowlisted(ctx, ['pgrep', '-f', '-l', target.pattern], signal)
@@ -443,6 +450,105 @@ async function scanProcess(ctx, now, signal) {
     })
   }
   processCache = { at: now, items }
+  return items
+}
+
+/* ------------------------------------------------------------ myflicker source */
+
+let myflickerCache = { at: 0, running: false }
+
+function readHead(file, length) {
+  try {
+    const fd = fs.openSync(file, 'r')
+    try {
+      const buffer = Buffer.alloc(length)
+      const bytes = fs.readSync(fd, buffer, 0, length, 0)
+      return buffer.subarray(0, bytes).toString('utf8')
+    } finally {
+      fs.closeSync(fd)
+    }
+  } catch {
+    return ''
+  }
+}
+
+/** `checkpoints/registry.json` starts with the session cwd; read only its head. */
+function myflickerCwd(root) {
+  const head = readHead(path.join(root, 'checkpoints', 'registry.json'), 4096)
+  const match = head.match(/"cwd"\s*:\s*"((?:[^"\\]|\\.)*)"/)
+  if (!match) return undefined
+  try {
+    return JSON.parse('"' + match[1] + '"')
+  } catch {
+    return match[1]
+  }
+}
+
+async function myflickerRunning(ctx, signal) {
+  if (Date.now() - myflickerCache.at < PROCESS_CACHE_MS) return myflickerCache.running
+  let running = false
+  try {
+    const result = await runAllowlisted(ctx, ['pgrep', '-f', '-l', 'MyFlicker.app'], signal)
+    running = result.exitCode === 0 && result.text.trim().length > 0
+  } catch {}
+  myflickerCache = { at: Date.now(), running }
+  return running
+}
+
+async function scanMyFlicker(ctx, now, signal) {
+  let names
+  try {
+    names = fs
+      .readdirSync(MYFLICKER_SESSIONS, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+  } catch {
+    return []
+  }
+
+  const rows = []
+  for (const id of names) {
+    const root = path.join(MYFLICKER_SESSIONS, id)
+    let newest = 0
+    for (const file of [path.join(root, 'message', 'cache.jsonl'), path.join(root, 'checkpoints', 'registry.json')]) {
+      try {
+        const stat = fs.statSync(file)
+        if (stat.mtimeMs > newest) newest = stat.mtimeMs
+      } catch {}
+    }
+    try {
+      const dir = path.join(root, 'claude-session')
+      for (const name of fs.readdirSync(dir)) {
+        if (!name.endsWith('.jsonl')) continue
+        const stat = fs.statSync(path.join(dir, name))
+        if (stat.mtimeMs > newest) newest = stat.mtimeMs
+      }
+    } catch {}
+    if (newest === 0) {
+      try {
+        newest = fs.statSync(root).mtimeMs
+      } catch {}
+    }
+    rows.push({ id, root, newest })
+  }
+  rows.sort((a, b) => b.newest - a.newest)
+
+  const running = await myflickerRunning(ctx, signal)
+  const items = []
+  for (const row of rows.slice(0, MYFLICKER_MAX)) {
+    const age = now - row.newest
+    const cwd = myflickerCwd(row.root)
+    items.push({
+      kind: 'session',
+      key: row.id,
+      title: baseName(cwd) || `MyFlicker ${shortId(row.id)}`,
+      subtitle: cwd,
+      status: running && age < MYFLICKER_ACTIVE_MS ? 'running' : age < MYFLICKER_CHANGED_MS ? 'changed' : 'idle',
+      meta: cleanMeta(['Claude']),
+      changedAt: row.newest || undefined,
+      jump: { kind: 'app', app: 'MyFlicker' },
+    })
+  }
   return items
 }
 
@@ -698,6 +804,19 @@ function sourceList(ctx) {
       scan: (now) => scanCodex(now),
     },
     {
+      id: 'myflicker',
+      kind: 'harness',
+      scope: 'machine',
+      titleKey: 'sourceMyFlicker',
+      depth: 'L1',
+      optional: true,
+      probe: () =>
+        fs.existsSync(MYFLICKER_SESSIONS)
+          ? { available: true, confidence: 'high', evidence: displayPath(MYFLICKER_SESSIONS) }
+          : { available: false, confidence: 'low', evidence: 'no ~/.myflicker/sessions' },
+      scan: (now, signal) => scanMyFlicker(ctx, now, signal),
+    },
+    {
       id: 'wechat',
       kind: 'comms',
       scope: 'process',
@@ -768,7 +887,7 @@ async function readState(ctx) {
     try {
       probe = await withTimeout(Promise.resolve(source.probe()), 120, `${source.id}.probe`)
       if (probe.available === false) {
-        error = `unavailable: ${probe.evidence ?? 'probe failed'}`
+        if (!source.optional) error = `unavailable: ${probe.evidence ?? 'probe failed'}`
       } else {
         const remaining = Math.max(50, Math.min(SOURCE_BUDGET_MS, deadline - Date.now()))
         const timer = setTimeout(() => controller.abort(), remaining)
@@ -799,7 +918,7 @@ async function readState(ctx) {
         depth: source.depth,
         probe,
         health: {
-          status: error ? 'error' : 'ok',
+          status: error ? 'error' : probe.available === false ? 'absent' : 'ok',
           error,
           lastScanAt: now,
           durationMs: Date.now() - sourceStarted,
@@ -842,7 +961,7 @@ async function readState(ctx) {
   const recentlyChanged = allItems.filter(
     (item) => typeof item.changedAt === 'number' && now - item.changedAt < 5 * 60 * 1000,
   ).length
-  const okSources = reports.filter((report) => report.meta.health.status === 'ok').length
+  const okSources = reports.filter((report) => report.meta.health.status !== 'error').length
 
   return {
     version: VERSION,

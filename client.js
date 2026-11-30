@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
     const NS = 'dsh-localdesk'
-    const VERSION = '0.4.3'
+    const VERSION = '0.4.4'
     const POLL_MS = 2500
 
     const EN = {
@@ -36,6 +36,7 @@ window.__ModuleLoader__.load({
       kindTeamTask: 'Team tasks',
       kindProcess: 'Local apps',
       kindCodex: 'Codex sessions',
+      kindMyFlicker: 'MyFlicker sessions',
       kindChannel: 'WeChat channel',
       kindFile: 'App data changes',
       kindItems: 'Items',
@@ -43,6 +44,7 @@ window.__ModuleLoader__.load({
       sourceDsh: 'DSH',
       sourceProcess: 'Processes',
       sourceCodex: 'Codex',
+      sourceMyFlicker: 'MyFlicker',
       sourceWechat: 'WeChat',
       sourceFiles: 'App data',
       scopeProcess: 'this process',
@@ -112,6 +114,7 @@ window.__ModuleLoader__.load({
       kindTeamTask: '团队任务',
       kindProcess: '本机应用',
       kindCodex: 'Codex 会话',
+      kindMyFlicker: 'MyFlicker 会话',
       kindChannel: '微信渠道',
       kindFile: '应用数据变动',
       kindItems: '条目',
@@ -119,6 +122,7 @@ window.__ModuleLoader__.load({
       sourceDsh: 'DSH',
       sourceProcess: '进程',
       sourceCodex: 'Codex',
+      sourceMyFlicker: 'MyFlicker',
       sourceWechat: '微信',
       sourceFiles: '应用数据',
       scopeProcess: '本进程',
@@ -222,13 +226,13 @@ window.__ModuleLoader__.load({
       .md-chipbtn:hover{background:var(--dsw-alias-bg-layer-2)}
       .md-chipbtn--active{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2)}
       .mi-wrap{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:60;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
-      .mi-pill{pointer-events:auto;display:inline-flex;align-items:center;gap:8px;height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-overlay);box-shadow:0 2px 10px rgba(0,0,0,.10);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer}
+      .mi-pill{-webkit-app-region:no-drag;app-region:no-drag;pointer-events:auto;display:inline-flex;align-items:center;gap:8px;height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-overlay);box-shadow:0 2px 10px rgba(0,0,0,.10);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer}
       .mi-pill:hover{border-color:var(--dsw-alias-border-l2)}
       .mi-pill:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
       .mi-dot{width:6px;height:6px;border-radius:999px;flex:none;background:var(--dsw-alias-state-success-primary)}
       .mi-dot--error{background:var(--dsw-alias-state-error-primary)}
       .mi-dot--warn{background:var(--dsw-alias-state-warning-primary,#d97706)}
-      .mi-preview{pointer-events:none;width:min(340px,90vw);border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-overlay);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:9px 11px;display:flex;flex-direction:column;gap:5px}
+      .mi-preview{-webkit-app-region:no-drag;app-region:no-drag;pointer-events:none;width:min(340px,90vw);border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-overlay);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:9px 11px;display:flex;flex-direction:column;gap:5px}
       .mi-previewline{font-size:11px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
       .mi-previewrow{display:flex;align-items:center;gap:7px;min-width:0}
       .mi-previewtitle{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px}
@@ -242,7 +246,7 @@ window.__ModuleLoader__.load({
       .mi-metric--run .mi-num{color:var(--dsw-alias-state-success-primary)}
       .mi-metric--wait .mi-num{color:var(--dsw-alias-state-warning-primary,#d97706)}
       .mi-sep{width:1px;height:11px;background:var(--dsw-alias-border-l1)}
-      .mi-card{pointer-events:auto;width:min(380px,92vw);border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-overlay);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.18);overflow:hidden;display:flex;flex-direction:column}
+      .mi-card{-webkit-app-region:no-drag;app-region:no-drag;pointer-events:auto;width:min(380px,92vw);border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-overlay);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.18);overflow:hidden;display:flex;flex-direction:column}
       .mi-head{display:flex;align-items:baseline;gap:8px;padding:10px 13px 8px}
       .mi-title{font-size:12.5px;font-weight:600}
       .mi-total{margin-left:auto;font-size:11px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
@@ -252,13 +256,14 @@ window.__ModuleLoader__.load({
       .mi-rowmeta{flex:none;font-size:10.5px;color:var(--dsw-alias-label-secondary)}
       .mi-empty{padding:12px 13px;border-top:1px solid var(--dsw-alias-border-l1);font-size:12px;color:var(--dsw-alias-label-secondary)}
       .mi-foot{display:flex;align-items:center;gap:8px;padding:9px 13px;border-top:1px solid var(--dsw-alias-border-l1)}
-      .mi-open{appearance:none;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:11.5px;line-height:1;padding:6px 10px;border-radius:7px;cursor:pointer}
+      .mi-open{-webkit-app-region:no-drag;app-region:no-drag;appearance:none;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:11.5px;line-height:1;padding:6px 10px;border-radius:7px;cursor:pointer}
       .mi-open:hover{background:var(--dsw-alias-bg-layer-2)}
       .mi-hint{margin-left:auto;font-size:10.5px;color:var(--dsw-alias-label-secondary)}
     `
 
     const KIND_KEYS = {
       session: 'kindSession',
+      'myflicker:session': 'kindMyFlicker',
       job: 'kindJob',
       schedule: 'kindSchedule',
       goal: 'kindGoal',
@@ -769,6 +774,15 @@ window.__ModuleLoader__.load({
               setHovered(false)
               setExpanded((value) => !value)
             },
+            onMouseEnter: () => {
+              if (expanded) return
+              clearHoverTimer()
+              hoverTimer.current = setTimeout(() => setHovered(true), 120)
+            },
+            onMouseLeave: () => {
+              clearHoverTimer()
+              setHovered(false)
+            },
           },
           h('span', { className: 'mi-dot' + (failed ? ' mi-dot--error' : staleHost ? ' mi-dot--warn' : '') }),
           metrics.map(([key, value], index) => [
@@ -849,19 +863,7 @@ window.__ModuleLoader__.load({
 
         return h(
           'div',
-          {
-            className: 'mi-wrap',
-            ref: rootRef,
-            onMouseEnter: () => {
-              if (expanded) return
-              clearHoverTimer()
-              hoverTimer.current = setTimeout(() => setHovered(true), 220)
-            },
-            onMouseLeave: () => {
-              clearHoverTimer()
-              setHovered(false)
-            },
-          },
+          { className: 'mi-wrap', ref: rootRef },
           h('style', null, CSS),
           pill,
           preview,
