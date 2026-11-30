@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
     const NS = 'dsh-localdesk'
-    const VERSION = '0.6.0'
+    const VERSION = '0.7.0'
     const POLL_MS = 2500
 
     const EN = {
@@ -94,6 +94,10 @@ window.__ModuleLoader__.load({
       filterRunning: 'Running',
       filterWaiting: 'Waiting',
       filterChanged: 'Changed',
+      filterReview: 'To review',
+      review: 'To review',
+      reviewAll: 'Mark all reviewed',
+      reviewOne: 'Mark reviewed',
       noMatch: 'Nothing matches this filter',
       hostStale: 'The Host half is older than this page',
       hostStaleHint: 'restart DSH to load the current sources. Until then this desk shows what the old Host still returns.',
@@ -178,6 +182,10 @@ window.__ModuleLoader__.load({
       filterRunning: '在跑',
       filterWaiting: '等待',
       filterChanged: '有变动',
+      filterReview: '待 review',
+      review: '待 review',
+      reviewAll: '全部已看',
+      reviewOne: '标记已看',
       noMatch: '没有匹配的条目',
       hostStale: 'Host 端版本比页面旧',
       hostStaleHint: '重启 DSH 才会加载当前的源；在那之前只能看到旧 Host 返回的内容。',
@@ -211,6 +219,9 @@ window.__ModuleLoader__.load({
       .md-row--click:hover::before{background:var(--dsw-alias-border-l2)}
       .md-row--click:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
       .md-dot{flex:none;width:7px;height:7px;border-radius:999px}
+      .md-row--review{background:color-mix(in srgb, var(--dsw-alias-brand-primary) 4%, transparent)}
+      .md-reviewbtn{appearance:none;flex:none;width:20px;height:20px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-size:11px;line-height:1;cursor:pointer;padding:0}
+      .md-reviewbtn:hover{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-brand-primary)}
       .md-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
       .md-titlerow{display:flex;align-items:center;gap:6px;min-width:0}
       .md-title{flex:0 1 auto;min-width:0;font-size:13px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -446,6 +457,26 @@ window.__ModuleLoader__.load({
           activateItem(ctx, item, () => setNotice(t('openFailed')))
         }
 
+        const markReviewed = (id) => {
+          fetch('/dsh-localdesk/review', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ id }),
+          })
+            .then(() => refresh())
+            .catch(() => setNotice(t('openFailed')))
+        }
+
+        const markAllReviewed = () => {
+          fetch('/dsh-localdesk/review', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ all: true }),
+          })
+            .then(() => refresh())
+            .catch(() => setNotice(t('openFailed')))
+        }
+
         const rowFor = (item) => {
           const clickable = Boolean(item.jump)
           const meta = [item.subtitle, ...(Array.isArray(item.meta) ? item.meta : [])]
@@ -456,7 +487,7 @@ window.__ModuleLoader__.load({
             'div',
             {
               key: item.id,
-              className: 'md-row' + (clickable ? ' md-row--click' : ''),
+              className: 'md-row' + (clickable ? ' md-row--click' : '') + (item.needsReview ? ' md-row--review' : ''),
               role: clickable ? 'button' : undefined,
               tabIndex: clickable ? 0 : undefined,
               title: meta,
@@ -498,6 +529,22 @@ window.__ModuleLoader__.load({
                 ? h('span', { className: 'md-age' }, ago(t, item.changedAt, now))
                 : null,
             ),
+            item.needsReview
+              ? h(
+                  'button',
+                  {
+                    className: 'md-reviewbtn',
+                    type: 'button',
+                    title: t('reviewOne'),
+                    'aria-label': t('reviewOne'),
+                    onClick: (event) => {
+                      event.stopPropagation()
+                      markReviewed(item.id)
+                    },
+                  },
+                  '✓',
+                )
+              : null,
           )
         }
 
@@ -508,6 +555,7 @@ window.__ModuleLoader__.load({
           if (statusFilter === 'running' && item.status !== 'running') return false
           if (statusFilter === 'waiting' && item.status !== 'waiting') return false
           if (statusFilter === 'changed' && item.status !== 'changed') return false
+          if (statusFilter === 'review' && !item.needsReview) return false
           if (!needle) return true
           const haystack = [item.title, item.subtitle, ...(item.meta ?? []), ...(item.tags ?? [])]
             .filter((value) => typeof value === 'string')
@@ -584,6 +632,7 @@ window.__ModuleLoader__.load({
               stat(t('statRunning'), stats.running, (stats.running ?? 0) > 0 ? SUCCESS : undefined),
               stat(t('statWaiting'), stats.waiting, (stats.waiting ?? 0) > 0 ? WARN : undefined),
               stat(t('statChanged'), stats.changed),
+              stat(t('review'), stats.review),
               stat(t('statSources'), `${stats.sourcesOk ?? 0}/${stats.sourcesTotal ?? 0}`),
             ),
           )
@@ -608,6 +657,7 @@ window.__ModuleLoader__.load({
                   ['running', t('filterRunning')],
                   ['waiting', t('filterWaiting')],
                   ['changed', t('filterChanged')],
+                  ['review', t('filterReview')],
                 ].map(([value, label]) =>
                   h(
                     'button',
@@ -730,6 +780,9 @@ window.__ModuleLoader__.load({
                 'div',
                 { className: 'md-actions' },
                 h('span', { className: 'md-updated' }, state.at ? `${t('updated')} ${ago(t, state.at, now)}` : ''),
+                stats.review > 0
+                  ? h('button', { className: 'md-btn', type: 'button', onClick: markAllReviewed }, `${t('reviewAll')} ${stats.review}`)
+                  : null,
                 h('button', { className: 'md-btn', type: 'button', 'aria-expanded': showSources, onClick: () => setShowSources((value) => !value) }, t('sources')),
                 h('button', { className: 'md-btn', type: 'button', onClick: refresh }, t('refresh')),
               ),

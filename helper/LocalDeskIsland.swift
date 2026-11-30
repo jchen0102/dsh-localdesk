@@ -11,6 +11,7 @@ struct Snapshot: Decodable {
         let running: Int?
         let waiting: Int?
         let changed: Int?
+        let review: Int?
     }
     struct Jump: Decodable {
         let kind: String?
@@ -26,6 +27,7 @@ struct Snapshot: Decodable {
         let status: String?
         let statusText: String?
         let changedAt: Double?
+        let needsReview: Bool?
         let jump: Jump?
     }
     let schema: Int
@@ -87,7 +89,7 @@ final class IslandView: NSView {
     private var rows: [Snapshot.Item] = []
     private var downPoint: NSPoint?
 
-    let collapsedSize = NSSize(width: 236, height: 34)
+    let collapsedSize = NSSize(width: 268, height: 34)
     var onResize: ((CGFloat) -> Void)?
 
     override var isFlipped: Bool { true }
@@ -130,26 +132,16 @@ final class IslandView: NSView {
                 .foregroundColor: color,
             ]))
         }
-        let running = snap.stats.running ?? 0
-        let changed = snap.stats.changed ?? 0
-        let waiting = snap.stats.waiting ?? 0
-        if running > 0 {
-            part("\(running) ", .labelColor, .semibold)
-            part("运行中", .secondaryLabelColor)
-        }
-        if waiting > 0 {
-            if running > 0 { part("  ·  ", .tertiaryLabelColor) }
-            part("\(waiting) ", .labelColor, .semibold)
-            part("等待", .secondaryLabelColor)
-        }
-        if changed > 0 {
-            if running > 0 || waiting > 0 { part("  ·  ", .tertiaryLabelColor) }
-            part("\(changed) ", .labelColor, .semibold)
-            part("有变动", .secondaryLabelColor)
-        }
-        if running == 0 && waiting == 0 && changed == 0 {
-            part("\(snap.stats.items ?? 0) ", .labelColor, .semibold)
-            part("条目", .secondaryLabelColor)
+        var metrics: [(String, Int)] = []
+        if let review = snap.stats.review, review > 0 { metrics.append(("待 review", review)) }
+        if let running = snap.stats.running, running > 0 { metrics.append(("运行中", running)) }
+        if let waiting = snap.stats.waiting, waiting > 0 { metrics.append(("等待", waiting)) }
+        if metrics.isEmpty, let changed = snap.stats.changed, changed > 0 { metrics.append(("有变动", changed)) }
+        if metrics.isEmpty { metrics.append(("条目", snap.stats.items ?? 0)) }
+        for (index, metric) in metrics.enumerated() {
+            if index > 0 { part("  ·  ", .tertiaryLabelColor) }
+            part("\(metric.1) ", .labelColor, .semibold)
+            part(metric.0, .secondaryLabelColor)
         }
         let height = text.size().height
         text.draw(at: NSPoint(x: 30, y: (bounds.height - height) / 2))
@@ -185,7 +177,8 @@ final class IslandView: NSView {
             ]) : title
             drawn.draw(at: NSPoint(x: 27, y: y + 4))
 
-            let side = NSAttributedString(string: localizedStatus(item.status), attributes: [
+            let sideLabel = item.needsReview == true ? "待 review" : localizedStatus(item.status)
+            let side = NSAttributedString(string: sideLabel, attributes: [
                 .font: NSFont.systemFont(ofSize: 10.5),
                 .foregroundColor: NSColor.secondaryLabelColor,
             ])

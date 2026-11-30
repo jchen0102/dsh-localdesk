@@ -59,6 +59,18 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 
 - The desktop snapshot now sorts running items first instead of emitting the first 24 rows in section order.
 
+## 0.7.0 - 2026-11-30
+
+### Added
+
+- Manual review marks: completed or failed items carry `needsReview` until you press ✓ on the row (or "Mark all reviewed"). Marks live in `~/Library/Application Support/dsh-localdesk/reviewed.json` (0600, 30-day TTL); the desk shows a "To review" stat and filter, and the desktop island leads with the pending-review count.
+
+### Fixed
+
+- Discovered apps no longer include `@deepseek-ai`, `dsh-localdesk`, `CrashReporter`, or reverse-DNS directories (`com.*`, `org.*`, `cn.*`, `net.*`, `io.*`).
+- The "changed" stat now counts rows whose status is changed, so the number matches the visible rows.
+- Sessions without a live id no longer produce a `dsh:session:undefined` row.
+
 ## Unreleased
 
 ### Fixed

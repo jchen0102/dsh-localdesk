@@ -26,11 +26,12 @@ export const name = 'dsh-localdesk'
 
 export const inject = ['webServer', 'connection', 'agents']
 
-const VERSION = '0.6.0'
+const VERSION = '0.7.0'
 const ROUTE = '/dsh-localdesk'
 const STATE_PATH = `${ROUTE}/state`
 const OPEN_PATH = `${ROUTE}/open`
 const SETTINGS_PATH = `${ROUTE}/settings`
+const REVIEW_PATH = `${ROUTE}/review`
 
 const TOTAL_BUDGET_MS = 900
 const SOURCE_BUDGET_MS = 500
@@ -75,7 +76,7 @@ const SOURCE_IDS = ['dsh', 'codex', 'kim', 'myflicker', 'wechat', 'files', 'disc
 const SNAPSHOT_ITEMS = 24
 const DISCOVERY_MAX = 6
 const DISCOVERY_WINDOW_MS = 6 * 60 * 60 * 1000
-const DISCOVERY_EXCLUDE = /^(Google|Chrome|Chromium|Firefox|Safari|Slack|Discord|Code|Cursor|Claude|WeChat|Kim|MyFlicker|DeepSeek|com\.apple|MobileSync|Adobe|Microsoft|Zoom|Spotify|Logitech|Alfred|iTerm2|Warp|Postman)/i
+const DISCOVERY_EXCLUDE = /^(@|com\.|org\.|cn\.|net\.|io\.|Google|Chrome|Chromium|Firefox|Safari|Slack|Discord|Code|Cursor|Claude|WeChat|Kim|MyFlicker|DeepSeek|CrashReporter|DiagnosticReports|dsh-localdesk|MobileSync|Adobe|Microsoft|Zoom|Spotify|Logitech|Alfred|iTerm2|Warp|Postman)/i
 const CODEX_FILES = 12
 const CODEX_TAIL_BYTES = 65536
 const CODEX_HEAD_BYTES = 262144
@@ -166,7 +167,7 @@ function readSession(ctx, agent) {
     if (context) model = context.model
   } catch {}
 
-  const key = String(session.id)
+  const key = session.id === undefined ? '' : String(session.id)
   const seq = Number(session.seq) || 0
   let lastEventAt
   const cached = activityCache.get(key)
@@ -383,6 +384,7 @@ async function scanDsh(ctx, now) {
   const schedules = await collectSchedules(ctx, labels)
 
   const sessionItems = sessions
+    .filter((session) => session.sessionId)
     .sort((a, b) =>
       a.status === b.status ? (b.lastEventAt ?? 0) - (a.lastEventAt ?? 0) : a.status === 'running' ? -1 : 1,
     )
@@ -1021,6 +1023,42 @@ function loadSourceSettings() {
   }
 }
 
+const REVIEWED_FILE = path.join(SNAPSHOT_DIR, 'reviewed.json')
+const REVIEW_TTL_MS = 30 * 24 * 60 * 60 * 1000
+
+function loadReviewed() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(REVIEWED_FILE, 'utf8'))
+    const out = {}
+    if (raw && typeof raw.items === 'object' && raw.items !== null) {
+      for (const [id, at] of Object.entries(raw.items)) {
+        if (typeof at === 'number' && Date.now() - at < REVIEW_TTL_MS) out[id] = at
+      }
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+let reviewed = loadReviewed()
+
+function saveReviewed() {
+  try {
+    fs.mkdirSync(SNAPSHOT_DIR, { recursive: true, mode: 0o700 })
+    const tmp = `${REVIEWED_FILE}.${process.pid}.tmp`
+    fs.writeFileSync(tmp, JSON.stringify({ items: reviewed }), { mode: 0o600 })
+    fs.renameSync(tmp, REVIEWED_FILE)
+  } catch {}
+}
+
+function needsReview(item) {
+  if (item.status !== 'done' && item.status !== 'failed') return false
+  const at = reviewed[item.id]
+  if (typeof at !== 'number') return true
+  return typeof item.changedAt === 'number' && item.changedAt > at
+}
+
 let sourceSettings = loadSourceSettings()
 
 function sourceEnabled(id) {
@@ -1049,12 +1087,14 @@ function writeSnapshot(state) {
           status: item.status,
           statusText: item.statusText,
           changedAt: item.changedAt,
+          needsReview: item.needsReview === true,
           jump: item.jump,
         })
       }
     }
-    const rank = (status) => (status === 'running' ? 0 : status === 'waiting' ? 1 : status === 'changed' ? 2 : 3)
-    items.sort((a, b) => rank(a.status) - rank(b.status) || (b.changedAt ?? 0) - (a.changedAt ?? 0))
+    const rank = (item) =>
+      item.needsReview ? 0 : item.status === 'running' ? 1 : item.status === 'waiting' ? 2 : item.status === 'changed' ? 3 : 4
+    items.sort((a, b) => rank(a) - rank(b) || (b.changedAt ?? 0) - (a.changedAt ?? 0))
     items.length = Math.min(items.length, SNAPSHOT_ITEMS)
     const payload = {
       schema: 1,
@@ -1168,9 +1208,9 @@ async function readState(ctx) {
   }
 
   const allItems = sections.flatMap((section) => section.items)
-  const recentlyChanged = allItems.filter(
-    (item) => typeof item.changedAt === 'number' && now - item.changedAt < 5 * 60 * 1000,
-  ).length
+  for (const item of allItems) item.needsReview = needsReview(item)
+  const recentlyChanged = allItems.filter((item) => item.status === 'changed').length
+  const pendingReview = allItems.filter((item) => item.needsReview).length
   const okSources = reports.filter((report) => report.meta.health.status !== 'error').length
 
   const snapshotSource = {
@@ -1180,6 +1220,7 @@ async function readState(ctx) {
       running: allItems.filter((item) => item.status === 'running').length,
       waiting: allItems.filter((item) => item.status === 'waiting').length,
       changed: recentlyChanged,
+      review: pendingReview,
     },
   }
   writeSnapshot(snapshotSource)
@@ -1198,6 +1239,7 @@ async function readState(ctx) {
       running: allItems.filter((item) => item.status === 'running').length,
       waiting: allItems.filter((item) => item.status === 'waiting').length,
       changed: recentlyChanged,
+      review: pendingReview,
       sourcesOk: okSources,
       sourcesTotal: reports.length,
     },
@@ -1330,6 +1372,29 @@ export function apply(ctx) {
               sourceSettings = { ...sourceSettings, [source]: body.enabled }
               saveSourceSettings()
               return sendJson(res, 200, { ok: true, sources: sourceSettings })
+            }
+            if (path === REVIEW_PATH) {
+              if ((req.method ?? 'GET') !== 'POST') return sendJson(res, 405, { error: 'method not allowed' })
+              let body
+              try {
+                body = JSON.parse(await readBody(req, 4096))
+              } catch {
+                return sendJson(res, 400, { error: 'invalid body' })
+              }
+              if (body?.all === true) {
+                const state = await readState(ctx)
+                const at = Date.now()
+                for (const section of state.sections) {
+                  for (const item of section.items) if (item.needsReview) reviewed[item.id] = at
+                }
+                saveReviewed()
+                return sendJson(res, 200, { ok: true, reviewed: at })
+              }
+              const id = String(body?.id ?? '')
+              if (!id) return sendJson(res, 400, { error: 'invalid id' })
+              reviewed[id] = Date.now()
+              saveReviewed()
+              return sendJson(res, 200, { ok: true })
             }
             if (path === OPEN_PATH) {
               if ((req.method ?? 'GET') !== 'POST') return sendJson(res, 405, { error: 'method not allowed' })
