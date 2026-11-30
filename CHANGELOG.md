@@ -46,6 +46,7 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 - Desktop island helper for macOS (`helper/`): a borderless always-on-top pill that shows the same counts outside the DSH window, expands to the top five rows, opens the app for app rows and DSH otherwise. It hides itself when DSH is frontmost (the in-page island takes over) or when the snapshot stops arriving, and installs as a LaunchAgent with `helper/install.sh`.
 - The Host writes `~/Library/Application Support/dsh-localdesk/status.json` every three seconds (atomic rename, mode 0600, only its own cache directory) for the helper to read.
 - The published package now includes the helper sources and scripts.
+- Right-click menu: hide for an hour, show now, or quit until the next login; crashes restart automatically (`KeepAlive` on unsuccessful exit).
 
 ## Unreleased
 

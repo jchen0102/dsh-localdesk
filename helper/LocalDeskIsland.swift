@@ -82,6 +82,8 @@ final class IslandView: NSView {
         didSet { rebuildRows() }
     }
     private(set) var expanded = false
+    var onHideForHour: (() -> Void)?
+    var onShowNow: (() -> Void)?
     private var rows: [Snapshot.Item] = []
     private var downPoint: NSPoint?
 
@@ -229,9 +231,24 @@ final class IslandView: NSView {
 
     override func rightMouseDown(with event: NSEvent) {
         let menu = NSMenu()
-        let quit = NSMenuItem(title: "退出灵动岛", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let hide = NSMenuItem(title: "隐藏 1 小时", action: #selector(hideForHour), keyEquivalent: "")
+        hide.target = self
+        menu.addItem(hide)
+        let show = NSMenuItem(title: "立即显示", action: #selector(showNow), keyEquivalent: "")
+        show.target = self
+        menu.addItem(show)
+        menu.addItem(NSMenuItem.separator())
+        let quit = NSMenuItem(title: "退出（登录后恢复）", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(quit)
         NSMenu.popUpContextMenu(menu, with: event, for: self)
+    }
+
+    @objc private func hideForHour() {
+        onHideForHour?()
+    }
+
+    @objc private func showNow() {
+        onShowNow?()
     }
 
     private func perform(row: Snapshot.Item) {
@@ -253,6 +270,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var window: NSWindow!
     private var view: IslandView!
     private var timer: Timer?
+    private var hiddenUntil: Date?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -273,6 +291,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.contentView = nil
 
         view = IslandView(frame: NSRect(origin: .zero, size: size))
+        view.onHideForHour = { [weak self] in
+            self?.hiddenUntil = Date().addingTimeInterval(3600)
+            self?.hideWindow()
+        }
+        view.onShowNow = { [weak self] in
+            self?.hiddenUntil = nil
+            self?.showWindow()
+        }
         view.onResize = { [weak self] height in
             guard let self, let window = self.window else { return }
             var f = window.frame
@@ -308,6 +334,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func refresh() {
+        if let until = hiddenUntil, until > Date() {
+            hideWindow()
+            return
+        }
         let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "nil"
         if ProcessInfo.processInfo.environment["LOCALDESK_DEBUG"] != nil {
             FileHandle.standardError.write("front=\(front)\n".data(using: .utf8)!)
