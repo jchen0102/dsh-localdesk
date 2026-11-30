@@ -321,7 +321,7 @@ const snap = JSON.parse(fs.readFileSync(snapFile, 'utf8'))
 check('desktop snapshot written', snap.schema === 1 && typeof snap.at === 'number' && snap.items.length > 0, JSON.stringify({ schema: snap.schema, items: snap.items?.length }))
 check('desktop snapshot carries stats', typeof snap.stats.running === 'number' && typeof snap.stats.changed === 'number')
 
-check('all seven sources healthy', state.stats.sourcesOk === 7 && state.stats.sourcesTotal === 7, JSON.stringify(state.stats))
+check('all eight sources accounted for', state.stats.sourcesOk === 8 && state.stats.sourcesTotal === 8, JSON.stringify(state.stats))
 const sessionItems = state.sections.find((section) => section.id === 'dsh:session')?.items ?? []
 check(
   'session item carries jump',
@@ -338,7 +338,7 @@ const processItems = state.sections.find((section) => section.id === 'process:pr
 check('process item for allowlisted app', processItems.some((item) => item.title === 'DeepSeek Harness'), JSON.stringify(processItems.map((i) => i.title)))
 check('process item carries app jump', processItems[0]?.jump?.kind === 'app', JSON.stringify(processItems[0]?.jump))
 check('process item has no changedAt', processItems.every((item) => item.changedAt === undefined))
-check('pgrep argv is fixed', host.subprocess.spawned.length >= 1 && host.subprocess.spawned[0].includes('-f'), JSON.stringify(host.subprocess.spawned[0]))
+check('pgrep argv is fixed', host.subprocess.spawned.some((argv) => argv.some((part) => String(part).includes('pgrep')) && argv.includes('-f')), JSON.stringify(host.subprocess.spawned.slice(0, 3)))
 
 const flickerItems = state.sections.find((section) => section.id === 'myflicker:session')?.items ?? []
 check('myflicker session found', flickerItems.length === 1, JSON.stringify(flickerItems.map((item) => item.title)))
@@ -393,6 +393,19 @@ check('allowlisted app opens', appOk.statusCode === 200, appOk.body)
 check('open argv uses app name', host.subprocess.spawned.some((argv) => argv.includes('-a') && argv.includes('Kim')), JSON.stringify(host.subprocess.spawned.at(-1)))
 const flickerOpen = await call(openRoute, makeReq('/dsh-localdesk/open', 'POST', JSON.stringify({ kind: 'app', app: 'MyFlicker' })))
 check('myflicker opens through the allowlist', flickerOpen.statusCode === 200 && host.subprocess.spawned.some((argv) => argv.includes('-a') && argv.includes('MyFlicker')), flickerOpen.body)
+console.log('\nSettings route')
+const off = await call(openRoute, makeReq('/dsh-localdesk/settings', 'POST', JSON.stringify({ source: 'discovered', enabled: false })))
+check('source can be disabled', off.statusCode === 200, off.body)
+const offState = JSON.parse((await call(openRoute, makeReq('/dsh-localdesk/state'))).body)
+check('disabled source leaves the state', !offState.sections.some((section) => section.id === 'discovered:app'), offState.sections.map((s) => s.id).join(','))
+check('disabled source is reported off', offState.settings?.sources?.discovered === false, JSON.stringify(offState.settings))
+const on = await call(openRoute, makeReq('/dsh-localdesk/settings', 'POST', JSON.stringify({ source: 'discovered', enabled: true })))
+check('source can be re-enabled', on.statusCode === 200, on.body)
+const dshOff = await call(openRoute, makeReq('/dsh-localdesk/settings', 'POST', JSON.stringify({ source: 'dsh', enabled: false })))
+check('dsh cannot be disabled', dshOff.statusCode === 400, dshOff.body)
+const badSource = await call(openRoute, makeReq('/dsh-localdesk/settings', 'POST', JSON.stringify({ source: 'nope', enabled: true })))
+check('unknown source rejected', badSource.statusCode === 400, badSource.body)
+
 const appBad = await call(openRoute, makeReq('/dsh-localdesk/open', 'POST', JSON.stringify({ kind: 'app', app: 'Terminal' })))
 check('unlisted app rejected', appBad.statusCode === 400, appBad.body)
 const urlOk = await call(openRoute, makeReq('/dsh-localdesk/open', 'POST', JSON.stringify({ kind: 'url', url: 'https://example.com/x' })))

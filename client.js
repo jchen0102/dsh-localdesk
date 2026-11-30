@@ -11,13 +11,15 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
     const NS = 'dsh-localdesk'
-    const VERSION = '0.5.0'
+    const VERSION = '0.6.0'
     const POLL_MS = 2500
 
     const EN = {
       title: 'My desk',
       subtitle: 'Everything running or recently changed on this machine',
       refresh: 'Refresh',
+      sources: 'Sources',
+      sourcesFixed: 'always on',
       updated: 'updated',
       loading: 'Reading local sources…',
       failed: 'Could not read the desk',
@@ -37,6 +39,7 @@ window.__ModuleLoader__.load({
       kindProcess: 'Local apps',
       kindCodex: 'Codex sessions',
       kindMyFlicker: 'MyFlicker sessions',
+      kindKim: 'Kim unread',
       kindDiscovered: 'Discovered apps',
       kindChannel: 'WeChat channel',
       kindFile: 'App data changes',
@@ -46,6 +49,8 @@ window.__ModuleLoader__.load({
       sourceProcess: 'Processes',
       sourceCodex: 'Codex',
       sourceDiscovered: 'Discovered',
+      sourceKim: 'Kim',
+      sourceKim: 'Kim',
       sourceMyFlicker: 'MyFlicker',
       sourceWechat: 'WeChat',
       sourceFiles: 'App data',
@@ -98,6 +103,8 @@ window.__ModuleLoader__.load({
       title: '我的工作台',
       subtitle: '这台机器上正在跑、以及刚发生过变动的一切',
       refresh: '刷新',
+      sources: '数据源',
+      sourcesFixed: '始终启用',
       updated: '更新于',
       loading: '正在读取本机源…',
       failed: '读不到工作台',
@@ -117,6 +124,7 @@ window.__ModuleLoader__.load({
       kindProcess: '本机应用',
       kindCodex: 'Codex 会话',
       kindMyFlicker: 'MyFlicker 会话',
+      kindKim: 'Kim 未读',
       kindDiscovered: '自动发现的应用',
       kindChannel: '微信渠道',
       kindFile: '应用数据变动',
@@ -126,6 +134,7 @@ window.__ModuleLoader__.load({
       sourceProcess: '进程',
       sourceCodex: 'Codex',
       sourceDiscovered: '自动发现',
+      sourceKim: 'Kim',
       sourceMyFlicker: 'MyFlicker',
       sourceWechat: '微信',
       sourceFiles: '应用数据',
@@ -222,6 +231,10 @@ window.__ModuleLoader__.load({
       .md-foot{font-size:11.5px;color:var(--dsw-alias-label-secondary);padding-top:2px}
       .md-notice{font-size:11.5px;color:var(--dsw-alias-state-error-primary)}
       .md-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+      .md-sources{display:flex;flex-wrap:wrap;gap:8px 14px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}
+      .md-source{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--dsw-alias-label-primary);cursor:pointer}
+      .md-source input{margin:0;accent-color:var(--dsw-alias-brand-primary)}
+      .md-source--fixed{color:var(--dsw-alias-label-secondary);cursor:default}
       .md-search{flex:1 1 220px;min-width:150px;height:30px;padding:0 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;outline:none}
       .md-search::placeholder{color:var(--dsw-alias-label-secondary)}
       .md-search:focus{border-color:var(--dsw-alias-brand-primary)}
@@ -264,6 +277,18 @@ window.__ModuleLoader__.load({
       .mi-open:hover{background:var(--dsw-alias-bg-layer-2)}
       .mi-hint{margin-left:auto;font-size:10.5px;color:var(--dsw-alias-label-secondary)}
     `
+
+    const SOURCE_KEYS = {
+      dsh: 'sourceDsh',
+      codex: 'sourceCodex',
+      kim: 'sourceKim',
+      myflicker: 'sourceMyFlicker',
+      wechat: 'sourceWechat',
+      files: 'sourceFiles',
+      discovered: 'sourceDiscovered',
+      process: 'sourceProcess',
+    }
+    const SOURCE_IDS = Object.keys(SOURCE_KEYS)
 
     const KIND_KEYS = {
       session: 'kindSession',
@@ -405,6 +430,7 @@ window.__ModuleLoader__.load({
         const [notice, setNotice] = React.useState('')
         const [query, setQuery] = React.useState('')
         const [statusFilter, setStatusFilter] = React.useState('all')
+        const [showSources, setShowSources] = React.useState(false)
 
         const data = state.data
         const stats = data?.stats ?? {}
@@ -599,6 +625,43 @@ window.__ModuleLoader__.load({
             ),
           )
 
+          if (showSources) {
+            const enabled = data?.settings?.sources ?? {}
+            const toggle = (id) => {
+              const next = enabled[id] === false
+              fetch('/dsh-localdesk/settings', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ source: id, enabled: next }),
+              })
+                .then(() => refresh())
+                .catch(() => setNotice(t('openFailed')))
+            }
+            body.push(
+              h(
+                'div',
+                { className: 'md-sources', key: 'sources' },
+                SOURCE_IDS.map((id) =>
+                  h(
+                    'label',
+                    {
+                      key: 'source:' + id,
+                      className: 'md-source' + (id === 'dsh' ? ' md-source--fixed' : ''),
+                      title: id === 'dsh' ? t('sourcesFixed') : id,
+                    },
+                    h('input', {
+                      type: 'checkbox',
+                      checked: enabled[id] !== false,
+                      disabled: id === 'dsh',
+                      onChange: () => toggle(id),
+                    }),
+                    h('span', null, t(SOURCE_KEYS[id])),
+                  ),
+                ),
+              ),
+            )
+          }
+
           if (filtering && visibleSections.length === 0) {
             body.push(h('div', { className: 'md-empty', key: 'nomatch' }, t('noMatch')))
           }
@@ -667,6 +730,7 @@ window.__ModuleLoader__.load({
                 'div',
                 { className: 'md-actions' },
                 h('span', { className: 'md-updated' }, state.at ? `${t('updated')} ${ago(t, state.at, now)}` : ''),
+                h('button', { className: 'md-btn', type: 'button', 'aria-expanded': showSources, onClick: () => setShowSources((value) => !value) }, t('sources')),
                 h('button', { className: 'md-btn', type: 'button', onClick: refresh }, t('refresh')),
               ),
             ),

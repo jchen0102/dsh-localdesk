@@ -48,6 +48,17 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 - The published package now includes the helper sources and scripts.
 - Right-click menu: hide for an hour, show now, or quit until the next login; crashes restart automatically (`KeepAlive` on unsuccessful exit).
 
+## 0.6.0 - 2026-11-30
+
+### Added
+
+- Kim unread source: every 60 seconds the Host runs `mycli kim sessions` (read-only, session metadata only: title, unread count, last activity) and lists conversations with unread messages as `waiting`. Failures degrade silently; no message content, history, or raw database access. Source disabled unless mycli exists.
+- Per-source switches in the panel (`Sources`): enable or disable codex, kim, myflicker, wechat, files, discovered and process; DSH stays on. Choices persist in `~/Library/Application Support/dsh-localdesk/settings.json` (0600) and apply without restarting the plugin.
+
+### Fixed
+
+- The desktop snapshot now sorts running items first instead of emitting the first 24 rows in section order.
+
 ## Unreleased
 
 ### Fixed

@@ -26,10 +26,11 @@ export const name = 'dsh-localdesk'
 
 export const inject = ['webServer', 'connection', 'agents']
 
-const VERSION = '0.5.0'
+const VERSION = '0.6.0'
 const ROUTE = '/dsh-localdesk'
 const STATE_PATH = `${ROUTE}/state`
 const OPEN_PATH = `${ROUTE}/open`
+const SETTINGS_PATH = `${ROUTE}/settings`
 
 const TOTAL_BUDGET_MS = 900
 const SOURCE_BUDGET_MS = 500
@@ -46,6 +47,7 @@ const SECTION_ORDER = [
   ['dsh', 'team-task'],
   ['codex', 'codex'],
   ['myflicker', 'session'],
+  ['kim', 'kim'],
   ['wechat', 'channel'],
   ['files', 'file'],
   ['discovered', 'app'],
@@ -60,12 +62,16 @@ const HOME = process.env.DSH_LOCALDESK_HOME || os.homedir()
 const CODEX_ROOT = path.join(HOME, '.codex', 'sessions')
 const CHANNEL_ROOT = path.join(HOME, '.dsh', 'channel-wechat')
 const MYFLICKER_SESSIONS = path.join(HOME, '.myflicker', 'sessions')
+const MYCLI = path.join(HOME, '.local', 'bin', 'mycli')
+const KIM_CACHE_MS = 60_000
 const MYFLICKER_MAX = 24
 const MYFLICKER_ACTIVE_MS = 3 * 60 * 1000
 const MYFLICKER_CHANGED_MS = 10 * 60 * 1000
 const APP_SUPPORT = path.join(HOME, 'Library', 'Application Support')
 const SNAPSHOT_DIR = path.join(APP_SUPPORT, 'dsh-localdesk')
 const SNAPSHOT_FILE = path.join(SNAPSHOT_DIR, 'status.json')
+const SETTINGS_FILE = path.join(SNAPSHOT_DIR, 'settings.json')
+const SOURCE_IDS = ['dsh', 'codex', 'kim', 'myflicker', 'wechat', 'files', 'discovered', 'process']
 const SNAPSHOT_ITEMS = 24
 const DISCOVERY_MAX = 6
 const DISCOVERY_WINDOW_MS = 6 * 60 * 60 * 1000
@@ -459,6 +465,55 @@ async function scanProcess(ctx, now, signal) {
   }
   processCache = { at: now, items }
   return items
+}
+
+/* ----------------------------------------------------------------- kim source */
+
+let kimCache = { at: 0, items: [], error: undefined, running: false }
+
+/** Parse `mycli kim sessions`; only unread conversations become "waiting". */
+function parseKimSessions(text) {
+  const lines = String(text).split('\n')
+  const header = lines.findIndex((line) => line.includes('unreadMsgCount') && line.includes('activeTime'))
+  if (header < 0) return []
+  const items = []
+  for (const line of lines.slice(header + 1)) {
+    if (!line.trim() || /result\(s\)/.test(line)) continue
+    if (/^[─\s]+$/.test(line)) continue
+    const parts = line.split(/\s{2,}/).map((part) => part.trim()).filter(Boolean)
+    if (parts.length < 4) continue
+    const title = parts[0]
+    const unread = Number.parseInt(parts[1], 10)
+    const active = Number.parseInt(parts[2], 10)
+    if (!title || !Number.isFinite(unread) || unread <= 0) continue
+    items.push({
+      kind: 'kim',
+      key: title,
+      title,
+      subtitle: 'Kim',
+      status: 'waiting',
+      statusText: `${unread} 未读`,
+      meta: cleanMeta(['Kim']),
+      changedAt: Number.isFinite(active) ? active : undefined,
+      jump: { kind: 'app', app: 'Kim' },
+    })
+  }
+  return items
+}
+
+async function refreshKim(ctx, signal) {
+  if (kimCache.running) return
+  kimCache.running = true
+  try {
+    const result = await runAllowlisted(ctx, [MYCLI, 'kim', 'sessions'], signal)
+    if (result.exitCode !== 0) {
+      kimCache = { at: Date.now(), items: kimCache.items, error: `mycli exit ${result.exitCode}`, running: false }
+      return
+    }
+    kimCache = { at: Date.now(), items: parseKimSessions(result.text), error: undefined, running: false }
+  } catch (error) {
+    kimCache = { at: Date.now(), items: [], error: String(error?.message ?? error), running: false }
+  }
 }
 
 /* ------------------------------------------------------------ myflicker source */
@@ -869,6 +924,19 @@ function sourceList(ctx) {
       scan: (now) => scanCodex(now),
     },
     {
+      id: 'kim',
+      kind: 'comms',
+      scope: 'process',
+      titleKey: 'sourceKim',
+      depth: 'L1',
+      optional: true,
+      probe: () =>
+        fs.existsSync(MYCLI)
+          ? { available: true, confidence: 'medium', evidence: displayPath(MYCLI) }
+          : { available: false, confidence: 'low', evidence: 'no mycli' },
+      scan: () => kimCache.items,
+    },
+    {
       id: 'myflicker',
       kind: 'harness',
       scope: 'machine',
@@ -938,11 +1006,35 @@ function sourceList(ctx) {
       },
       scan: (now, signal) => scanProcess(ctx, now, signal),
     },
-  ]
+  ].filter((source) => sourceEnabled(source.id))
 }
 
 /** Keep the always-on-top helper fed; only our own cache dir is written. */
 let snapshotJSON = ''
+
+function loadSourceSettings() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'))
+    return raw && typeof raw.sources === 'object' && raw.sources !== null ? raw.sources : {}
+  } catch {
+    return {}
+  }
+}
+
+let sourceSettings = loadSourceSettings()
+
+function sourceEnabled(id) {
+  return id === 'dsh' || sourceSettings[id] !== false
+}
+
+function saveSourceSettings() {
+  try {
+    fs.mkdirSync(SNAPSHOT_DIR, { recursive: true, mode: 0o700 })
+    const tmp = `${SETTINGS_FILE}.${process.pid}.tmp`
+    fs.writeFileSync(tmp, JSON.stringify({ sources: sourceSettings }), { mode: 0o600 })
+    fs.renameSync(tmp, SETTINGS_FILE)
+  } catch {}
+}
 
 function writeSnapshot(state) {
   try {
@@ -959,10 +1051,11 @@ function writeSnapshot(state) {
           changedAt: item.changedAt,
           jump: item.jump,
         })
-        if (items.length >= SNAPSHOT_ITEMS) break
       }
-      if (items.length >= SNAPSHOT_ITEMS) break
     }
+    const rank = (status) => (status === 'running' ? 0 : status === 'waiting' ? 1 : status === 'changed' ? 2 : 3)
+    items.sort((a, b) => rank(a.status) - rank(b.status) || (b.changedAt ?? 0) - (a.changedAt ?? 0))
+    items.length = Math.min(items.length, SNAPSHOT_ITEMS)
     const payload = {
       schema: 1,
       at: Date.now(),
@@ -1091,9 +1184,13 @@ async function readState(ctx) {
   }
   writeSnapshot(snapshotSource)
 
+  const settings = {}
+  for (const id of SOURCE_IDS) settings[id] = sourceEnabled(id)
+
   return {
     version: VERSION,
     generatedAt: Date.now(),
+    settings: { sources: settings },
     now,
     budgetMs: Date.now() - started,
     stats: {
@@ -1155,6 +1252,14 @@ async function runOpen(ctx, body) {
 }
 
 export function apply(ctx) {
+  // Kim unread conversations: mycli is slow, so refresh off the request path.
+  ctx.effect(() => {
+    refreshKim(ctx)
+    const timer = setInterval(() => refreshKim(ctx), KIM_CACHE_MS)
+    if (typeof timer.unref === 'function') timer.unref()
+    return () => clearInterval(timer)
+  })
+
   // Feed the desktop helper even when no browser tab is polling.
   ctx.effect(() => {
     const tick = () => {
@@ -1210,6 +1315,21 @@ export function apply(ctx) {
             if (path === STATE_PATH) {
               if ((req.method ?? 'GET') !== 'GET') return sendJson(res, 405, { error: 'method not allowed' })
               return sendJson(res, 200, await readState(ctx))
+            }
+            if (path === SETTINGS_PATH) {
+              if ((req.method ?? 'GET') !== 'POST') return sendJson(res, 405, { error: 'method not allowed' })
+              let body
+              try {
+                body = JSON.parse(await readBody(req, 4096))
+              } catch {
+                return sendJson(res, 400, { error: 'invalid body' })
+              }
+              const source = String(body?.source ?? '')
+              if (!SOURCE_IDS.includes(source) || source === 'dsh') return sendJson(res, 400, { error: 'unknown source' })
+              if (typeof body?.enabled !== 'boolean') return sendJson(res, 400, { error: 'invalid enabled' })
+              sourceSettings = { ...sourceSettings, [source]: body.enabled }
+              saveSourceSettings()
+              return sendJson(res, 200, { ok: true, sources: sourceSettings })
             }
             if (path === OPEN_PATH) {
               if ((req.method ?? 'GET') !== 'POST') return sendJson(res, 405, { error: 'method not allowed' })
