@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
     const NS = 'dsh-localdesk'
-    const VERSION = '0.8.0'
+    const VERSION = '0.8.1'
     const POLL_MS = 2500
 
     const EN = {
@@ -262,6 +262,7 @@ window.__ModuleLoader__.load({
       .md-chipbtn:hover{background:var(--dsw-alias-bg-layer-2)}
       .md-chipbtn--active{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2)}
       .mi-wrap{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:60;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
+      .dsh-desk-blurred .mi-wrap{display:none}
       .mi-pill{-webkit-app-region:no-drag;app-region:no-drag;pointer-events:auto;display:inline-flex;align-items:center;gap:8px;height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-overlay);box-shadow:0 2px 10px rgba(0,0,0,.10);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer}
       .mi-pill:hover{border-color:var(--dsw-alias-border-l2)}
       .mi-pill:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
@@ -443,7 +444,29 @@ window.__ModuleLoader__.load({
       return function DeskPanel(props) {
         const ctx = props && props.ctx
         const [, bump] = React.useState(0)
-        React.useEffect(() => locale.subscribe(() => bump((value) => value + 1)), [])
+        React.useEffect(() => {
+          const off = locale.subscribe(() => bump((value) => value + 1))
+          let onFocus
+          let onBlur
+          if (
+            typeof document !== 'undefined' &&
+            document.documentElement &&
+            typeof window !== 'undefined' &&
+            typeof window.addEventListener === 'function'
+          ) {
+            const root = document.documentElement
+            onFocus = () => root.classList.remove('dsh-desk-blurred')
+            onBlur = () => root.classList.add('dsh-desk-blurred')
+            if (typeof document.hasFocus === 'function' && !document.hasFocus()) root.classList.add('dsh-desk-blurred')
+            window.addEventListener('focus', onFocus)
+            window.addEventListener('blur', onBlur)
+          }
+          return () => {
+            off?.()
+            if (onFocus) window.removeEventListener('focus', onFocus)
+            if (onBlur) window.removeEventListener('blur', onBlur)
+          }
+        }, [])
         const t = locale.bind(NS)
         const [state, refresh] = useDesk()
         const [notice, setNotice] = React.useState('')
@@ -804,7 +827,29 @@ window.__ModuleLoader__.load({
       return function DeskIsland(props) {
         const ctx = props && props.ctx
         const [, bump] = React.useState(0)
-        React.useEffect(() => locale.subscribe(() => bump((value) => value + 1)), [])
+        React.useEffect(() => {
+          const off = locale.subscribe(() => bump((value) => value + 1))
+          let onFocus
+          let onBlur
+          if (
+            typeof document !== 'undefined' &&
+            document.documentElement &&
+            typeof window !== 'undefined' &&
+            typeof window.addEventListener === 'function'
+          ) {
+            const root = document.documentElement
+            onFocus = () => root.classList.remove('dsh-desk-blurred')
+            onBlur = () => root.classList.add('dsh-desk-blurred')
+            if (typeof document.hasFocus === 'function' && !document.hasFocus()) root.classList.add('dsh-desk-blurred')
+            window.addEventListener('focus', onFocus)
+            window.addEventListener('blur', onBlur)
+          }
+          return () => {
+            off?.()
+            if (onFocus) window.removeEventListener('focus', onFocus)
+            if (onBlur) window.removeEventListener('blur', onBlur)
+          }
+        }, [])
         const [expanded, setExpanded] = React.useState(false)
         const [hovered, setHovered] = React.useState(false)
         const hoverTimer = React.useRef(null)

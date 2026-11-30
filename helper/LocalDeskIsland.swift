@@ -2,18 +2,19 @@ import AppKit
 import Foundation
 
 // LocalDeskIsland: a borderless always-on-top pill fed by the dsh-localdesk
-// host snapshot. It hides itself when the snapshot stops arriving, so it is
-// only visible while DSH is running.
+// host snapshot. Collapsed it is a small pill; clicked it becomes the same
+// compact card as the in-page island. It hides itself when DSH is frontmost
+// (the in-page island takes over) or when the snapshot stops arriving.
 
 struct Snapshot: Decodable {
     struct Stats: Decodable {
         let items: Int?
         let running: Int?
+        let executing: Int?
+        let apps: Int?
         let waiting: Int?
         let changed: Int?
         let review: Int?
-        let executing: Int?
-        let apps: Int?
     }
     struct Jump: Decodable {
         let kind: String?
@@ -51,19 +52,6 @@ func loadSnapshot() -> Snapshot? {
     return try? JSONDecoder().decode(Snapshot.self, from: data)
 }
 
-func localizedStatus(_ status: String?) -> String {
-    switch status {
-    case "running": return "运行中"
-    case "waiting": return "等待"
-    case "changed": return "有变动"
-    case "idle": return "空闲"
-    case "done": return "完成"
-    case "failed": return "失败"
-    case "scheduled": return "已计划"
-    default: return status ?? ""
-    }
-}
-
 func statusColor(_ status: String?) -> NSColor {
     switch status {
     case "running": return .systemGreen
@@ -74,6 +62,24 @@ func statusColor(_ status: String?) -> NSColor {
     }
 }
 
+func kindLabel(_ item: Snapshot.Item) -> String {
+    if item.source == "myflicker" { return "MyFlicker" }
+    switch item.kind {
+    case "session": return "会话"
+    case "job": return "作业"
+    case "schedule": return "定时"
+    case "goal": return "目标"
+    case "task": return "团队"
+    case "kim": return "Kim 未读"
+    case "codex": return "Codex"
+    case "file": return "应用数据"
+    case "app": return "应用"
+    case "process": return "本机应用"
+    case "channel": return "微信"
+    default: return "条目"
+    }
+}
+
 func openApp(_ name: String) {
     let task = Process()
     task.executableURL = URL(fileURLWithPath: "/usr/bin/open")
@@ -81,28 +87,58 @@ func openApp(_ name: String) {
     try? task.run()
 }
 
+private func drawText(
+    _ value: String,
+    _ rect: NSRect,
+    size: CGFloat,
+    weight: NSFont.Weight = .regular,
+    color: NSColor = .labelColor,
+    align: NSTextAlignment = .left
+) {
+    let style = NSMutableParagraphStyle()
+    style.lineBreakMode = .byTruncatingTail
+    style.alignment = align
+    let attrs: [NSAttributedString.Key: Any] = [
+        .font: NSFont.systemFont(ofSize: size, weight: weight),
+        .foregroundColor: color,
+        .paragraphStyle: style,
+    ]
+    NSAttributedString(string: value, attributes: attrs)
+        .draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+}
+
 final class IslandView: NSView {
     var snapshot: Snapshot? {
-        didSet { rebuildRows() }
+        didSet { rebuild() }
     }
     private(set) var expanded = false
-    var onHideForHour: (() -> Void)?
-    var onShowNow: (() -> Void)?
     private var rows: [Snapshot.Item] = []
     private var downPoint: NSPoint?
 
+    var onResize: ((CGSize) -> Void)?
+    var onExpand: (() -> Void)?
+    var onCollapse: (() -> Void)?
+    var onHideForHour: (() -> Void)?
+    var onShowNow: (() -> Void)?
+
     let collapsedSize = NSSize(width: 282, height: 34)
-    var onResize: ((CGFloat) -> Void)?
+    let cardWidth: CGFloat = 380
+    private let headerH: CGFloat = 34
+    private let rowH: CGFloat = 24
+    private let footerH: CGFloat = 34
+    private let maxRows = 5
 
     override var isFlipped: Bool { true }
 
-    func expandedSize() -> CGFloat {
-        let count = CGFloat(min(rows.count, 5))
-        return 34 + count * 24 + 26
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    func expandedSize() -> CGSize {
+        let count = max(1, min(rows.count, maxRows))
+        return CGSize(width: cardWidth, height: headerH + CGFloat(count) * rowH + footerH)
     }
 
-    private func rebuildRows() {
-        rows = Array((snapshot?.items ?? []).prefix(5))
+    private func rebuild() {
+        rows = Array((snapshot?.items ?? []).prefix(maxRows))
         if expanded { onResize?(expandedSize()) }
         needsDisplay = true
     }
@@ -122,10 +158,8 @@ final class IslandView: NSView {
 
     private func drawCollapsed(_ snap: Snapshot) {
         let dot = NSRect(x: 15, y: bounds.midY - 3.5, width: 7, height: 7)
-        let dotPath = NSBezierPath(ovalIn: dot)
-        let status = (snap.stats.running ?? 0) > 0 ? "running" : (snap.stats.changed ?? 0) > 0 ? "changed" : "idle"
-        statusColor(status).setFill()
-        dotPath.fill()
+        statusColor((snap.stats.executing ?? 0) > 0 ? "running" : "waiting").setFill()
+        NSBezierPath(ovalIn: dot).fill()
 
         let text = NSMutableAttributedString()
         func part(_ value: String, _ color: NSColor, _ weight: NSFont.Weight = .regular) {
@@ -138,68 +172,68 @@ final class IslandView: NSView {
         if let review = snap.stats.review, review > 0 { metrics.append(("待 review", review)) }
         if let executing = snap.stats.executing, executing > 0 { metrics.append(("执行中", executing)) }
         if let waiting = snap.stats.waiting, waiting > 0 { metrics.append(("等我", waiting)) }
-        if metrics.isEmpty, let changed = snap.stats.changed, changed > 0 { metrics.append(("有变动", changed)) }
-        if metrics.isEmpty { metrics.append(("条目", snap.stats.items ?? 0)) }
+        if metrics.isEmpty, let apps = snap.stats.apps, apps > 0 { metrics.append(("应用", apps)) }
+        if metrics.isEmpty { metrics.append(("空闲", 0)) }
         for (index, metric) in metrics.enumerated() {
             if index > 0 { part("  ·  ", .tertiaryLabelColor) }
-            part("\(metric.1) ", .labelColor, .semibold)
-            part(metric.0, .secondaryLabelColor)
+            if metric.1 > 0 {
+                part("\(metric.1) ", .labelColor, .semibold)
+                part(metric.0, .secondaryLabelColor)
+            } else {
+                part(metric.0, .secondaryLabelColor)
+            }
         }
         let height = text.size().height
         text.draw(at: NSPoint(x: 30, y: (bounds.height - height) / 2))
     }
 
     private func drawExpanded(_ snap: Snapshot) {
-        let header = NSMutableAttributedString(string: "我的工作台", attributes: [
-            .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
-            .foregroundColor: NSColor.labelColor,
-        ])
-        header.draw(at: NSPoint(x: 15, y: 10))
-        let total = NSAttributedString(string: "\(snap.stats.items ?? 0) 条", attributes: [
-            .font: NSFont.systemFont(ofSize: 10.5),
-            .foregroundColor: NSColor.secondaryLabelColor,
-        ])
-        total.draw(at: NSPoint(x: bounds.width - 15 - total.size().width, y: 11))
+        drawText("我的工作台", NSRect(x: 14, y: 9, width: 220, height: 18), size: 13, weight: .semibold)
+        drawText(
+            "\(snap.stats.items ?? rows.count)",
+            NSRect(x: bounds.width - 60, y: 10, width: 46, height: 16),
+            size: 11,
+            color: .secondaryLabelColor,
+            align: .right
+        )
 
-        let top: CGFloat = 34
         for (index, item) in rows.enumerated() {
-            let y = top + CGFloat(index) * 24
-            let dot = NSRect(x: 15, y: y + 8, width: 6, height: 6)
-            statusColor(item.status).setFill()
-            NSBezierPath(ovalIn: dot).fill()
-
-            let title = NSAttributedString(string: item.title, attributes: [
-                .font: NSFont.systemFont(ofSize: 12),
-                .foregroundColor: NSColor.labelColor,
-            ])
-            let maxWidth = bounds.width - 100
-            let drawn = title.size().width > maxWidth ? NSAttributedString(string: String(item.title.prefix(28)) + "…", attributes: [
-                .font: NSFont.systemFont(ofSize: 12),
-                .foregroundColor: NSColor.labelColor,
-            ]) : title
-            drawn.draw(at: NSPoint(x: 27, y: y + 4))
-
-            let sideLabel = item.needsReview == true ? "待 review" : localizedStatus(item.status)
-            let side = NSAttributedString(string: sideLabel, attributes: [
-                .font: NSFont.systemFont(ofSize: 10.5),
-                .foregroundColor: NSColor.secondaryLabelColor,
-            ])
-            side.draw(at: NSPoint(x: bounds.width - 15 - side.size().width, y: y + 5))
+            let y = headerH + CGFloat(index) * rowH
+            statusColor(item.needsReview == true ? "waiting" : item.status).setFill()
+            NSBezierPath(ovalIn: NSRect(x: 14, y: y + 9, width: 6, height: 6)).fill()
+            drawText(item.title, NSRect(x: 27, y: y + 3, width: bounds.width - 120, height: 18), size: 12)
+            drawText(
+                kindLabel(item),
+                NSRect(x: bounds.width - 92, y: y + 4, width: 78, height: 16),
+                size: 10.5,
+                color: .secondaryLabelColor,
+                align: .right
+            )
+        }
+        if rows.isEmpty {
+            drawText("暂无条目", NSRect(x: 14, y: headerH + 4, width: bounds.width - 28, height: 16), size: 11, color: .tertiaryLabelColor)
         }
 
-        let hint = NSAttributedString(string: "点条目打开 · 右键退出", attributes: [
-            .font: NSFont.systemFont(ofSize: 10),
-            .foregroundColor: NSColor.tertiaryLabelColor,
-        ])
-        hint.draw(at: NSPoint(x: 15, y: bounds.height - 18))
+        let footerY = bounds.height - 28
+        let button = NSRect(x: 12, y: footerY, width: 96, height: 22)
+        let buttonPath = NSBezierPath(roundedRect: button, xRadius: 7, yRadius: 7)
+        NSColor.controlBackgroundColor.setFill()
+        buttonPath.fill()
+        NSColor.separatorColor.setStroke()
+        buttonPath.lineWidth = 1
+        buttonPath.stroke()
+        drawText("打开工作台", NSRect(x: 12, y: footerY + 4, width: 96, height: 16), size: 11, align: .center)
+        drawText(
+            "点空白收起",
+            NSRect(x: bounds.width - 100, y: footerY + 4, width: 88, height: 16),
+            size: 10,
+            color: .tertiaryLabelColor,
+            align: .right
+        )
     }
 
     override func mouseDown(with event: NSEvent) {
         downPoint = event.locationInWindow
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        window?.performDrag(with: event)
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -209,18 +243,31 @@ final class IslandView: NSView {
         if moved > 4 { return }
         let p = convert(event.locationInWindow, from: nil)
 
-        if expanded {
-            let index = Int((p.y - 34) / 24)
-            if index >= 0, index < rows.count {
-                perform(row: rows[index])
-            }
-            expanded = false
-            onResize?(collapsedSize.height)
+        if !expanded {
+            expanded = true
+            onResize?(expandedSize())
+            onExpand?()
             needsDisplay = true
             return
         }
-        expanded = true
-        onResize?(expandedSize())
+
+        let footerY = bounds.height - 28
+        if p.y >= footerY, p.x <= 112 {
+            openApp("DeepSeek Harness")
+            collapse()
+            return
+        }
+        let rowIndex = Int((p.y - headerH) / rowH)
+        if p.y >= headerH, rowIndex >= 0, rowIndex < rows.count {
+            perform(row: rows[rowIndex])
+        }
+        collapse()
+    }
+
+    private func collapse() {
+        expanded = false
+        onResize?(collapsedSize)
+        onCollapse?()
         needsDisplay = true
     }
 
@@ -266,14 +313,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var view: IslandView!
     private var timer: Timer?
     private var hiddenUntil: Date?
+    private var outsideMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        let size = NSSize(width: 236, height: 34)
         let screen = NSScreen.main ?? NSScreen.screens[0]
+        let size = NSSize(width: 282, height: 34)
         let frame = NSRect(
             x: screen.visibleFrame.midX - size.width / 2,
-            y: screen.visibleFrame.maxY - size.height - 8,
+            y: screen.visibleFrame.maxY - size.height - 6,
             width: size.width,
             height: size.height
         )
@@ -283,9 +331,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.backgroundColor = .clear
         window.hasShadow = true
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        window.contentView = nil
 
         view = IslandView(frame: NSRect(origin: .zero, size: size))
+        view.onResize = { [weak self] size in
+            guard let self, let window = self.window else { return }
+            let visible = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+            let top = visible.maxY - 6
+            let f = NSRect(x: visible.midX - size.width / 2, y: top - size.height, width: size.width, height: size.height)
+            window.setFrame(f, display: true)
+        }
+        view.onExpand = { [weak self] in self?.startOutsideMonitor() }
+        view.onCollapse = { [weak self] in self?.stopOutsideMonitor() }
         view.onHideForHour = { [weak self] in
             self?.hiddenUntil = Date().addingTimeInterval(3600)
             self?.hideWindow()
@@ -294,19 +350,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.hiddenUntil = nil
             self?.showWindow()
         }
-        view.onResize = { [weak self] height in
-            guard let self, let window = self.window else { return }
-            var f = window.frame
-            f.origin.y = f.maxY - height
-            f.size.height = height
-            window.setFrame(f, display: true)
-        }
         window.contentView = view
         window.alphaValue = 0
         window.orderFrontRegardless()
-        if ProcessInfo.processInfo.environment["LOCALDESK_DEBUG"] != nil {
-            FileHandle.standardError.write("frame=\(frame) visible=\(screen.visibleFrame)\n".data(using: .utf8)!)
-        }
 
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
@@ -314,17 +360,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func hideWindow() {
-        window.alphaValue = 0
-        window.ignoresMouseEvents = true
+    private func startOutsideMonitor() {
+        stopOutsideMonitor()
+        outsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] _ in
+            guard let self, self.view.expanded, let window = self.window else { return }
+            if !window.frame.contains(NSEvent.mouseLocation) {
+                self.view.collapseFromOutside()
+            }
+        }
     }
 
-    private func showWindow() {
-        window.alphaValue = 1
-        window.ignoresMouseEvents = false
-        window.orderFrontRegardless()
-        if ProcessInfo.processInfo.environment["LOCALDESK_DEBUG"] != nil {
-            FileHandle.standardError.write("show visible=\(window.isVisible) alpha=\(window.alphaValue) frame=\(window.frame)\n".data(using: .utf8)!)
+    private func stopOutsideMonitor() {
+        if let monitor = outsideMonitor {
+            NSEvent.removeMonitor(monitor)
+            outsideMonitor = nil
         }
     }
 
@@ -334,17 +383,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "nil"
-        if ProcessInfo.processInfo.environment["LOCALDESK_DEBUG"] != nil {
-            FileHandle.standardError.write("front=\(front)\n".data(using: .utf8)!)
-        }
-        // When DSH itself is frontmost the in-page island is already visible.
         if front == "DeepSeek Harness" {
             hideWindow()
             return
-        }
-        if ProcessInfo.processInfo.environment["LOCALDESK_DEBUG"] != nil {
-            let exists = FileManager.default.fileExists(atPath: snapshotURL.path)
-            FileHandle.standardError.write("refresh exists=\(exists) url=\(snapshotURL.path)\n".data(using: .utf8)!)
         }
         guard let snap = loadSnapshot() else {
             view.snapshot = nil
@@ -359,6 +400,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         view.snapshot = snap
         showWindow()
+    }
+
+    private func hideWindow() {
+        stopOutsideMonitor()
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+    }
+
+    private func showWindow() {
+        window.alphaValue = 1
+        window.ignoresMouseEvents = false
+        window.orderFrontRegardless()
+    }
+}
+
+extension IslandView {
+    func collapseFromOutside() {
+        guard expanded else { return }
+        collapse()
     }
 }
 

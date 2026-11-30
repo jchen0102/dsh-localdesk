@@ -85,6 +85,13 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 - Review queue starts clean: only completed/failed items from the last 72 hours and after the first install count; historical completions are treated as already seen. `reviewed.json` now carries `baselineAt`.
 - Stats are split: **To review / Executing / Waiting on me / Apps open**. Executing excludes the process source, so open apps no longer inflate the number. The desktop island and panel follow the same four counts.
 
+## 0.8.1 - 2026-11-30
+
+### Changed
+
+- Only one island is visible: the in-page island hides when the DSH window loses focus, and the desktop helper hides when DSH is frontmost. Switching apps hands the island over instead of showing both.
+- The desktop helper expands into the same compact card as the in-page island (380 px, single column, five rows, "Open desk" footer) instead of a full-width panel; dragging is removed so it stays top-center.
+
 ## Unreleased
 
 ### Fixed
