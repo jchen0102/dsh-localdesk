@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
     const NS = 'dsh-localdesk'
-    const VERSION = '0.10.0'
+    const VERSION = '0.11.0'
     const POLL_MS = 2500
 
     const EN = {
@@ -42,9 +42,9 @@ window.__ModuleLoader__.load({
       kindProcess: 'Local apps',
       kindCodex: 'Codex sessions',
       kindAntigravity: 'Antigravity',
+      kindClaude: 'Claude Code',
       kindMyFlicker: 'MyFlicker sessions',
       kindKim: 'Kim unread',
-      kindDiscovered: 'Discovered apps',
       kindChannel: 'WeChat channel',
       kindFile: 'App data changes',
       kindItems: 'Items',
@@ -53,7 +53,7 @@ window.__ModuleLoader__.load({
       sourceProcess: 'Processes',
       sourceCodex: 'Codex',
       sourceAntigravity: 'Antigravity',
-      sourceDiscovered: 'Discovered',
+      sourceClaude: 'Claude Code',
       sourceKim: 'Kim',
       sourceKim: 'Kim',
       sourceMyFlicker: 'MyFlicker',
@@ -104,6 +104,11 @@ window.__ModuleLoader__.load({
       review: 'To review',
       reviewAll: 'Mark all reviewed',
       reviewOne: 'Mark reviewed',
+      coverage: 'Harness coverage',
+      coverageOn: 'on',
+      coverageOff: 'off',
+      coverageUnsupported: 'not adapted',
+      coverageMissing: 'not detected',
       noMatch: 'Nothing matches this filter',
       hostStale: 'The Host half is older than this page',
       hostStaleHint: 'restart DSH to load the current sources. Until then this desk shows what the old Host still returns.',
@@ -137,9 +142,9 @@ window.__ModuleLoader__.load({
       kindProcess: '本机应用',
       kindCodex: 'Codex 会话',
       kindAntigravity: 'Antigravity',
+      kindClaude: 'Claude Code',
       kindMyFlicker: 'MyFlicker 会话',
       kindKim: 'Kim 未读',
-      kindDiscovered: '自动发现的应用',
       kindChannel: '微信渠道',
       kindFile: '应用数据变动',
       kindItems: '条目',
@@ -148,7 +153,7 @@ window.__ModuleLoader__.load({
       sourceProcess: '进程',
       sourceCodex: 'Codex',
       sourceAntigravity: 'Antigravity',
-      sourceDiscovered: '自动发现',
+      sourceClaude: 'Claude Code',
       sourceKim: 'Kim',
       sourceMyFlicker: 'MyFlicker',
       sourceWechat: '微信',
@@ -198,6 +203,11 @@ window.__ModuleLoader__.load({
       review: '待 review',
       reviewAll: '全部已看',
       reviewOne: '标记已看',
+      coverage: 'Harness 覆盖',
+      coverageOn: '已接入',
+      coverageOff: '已关闭',
+      coverageUnsupported: '未适配',
+      coverageMissing: '未检测到',
       noMatch: '没有匹配的条目',
       hostStale: 'Host 端版本比页面旧',
       hostStaleHint: '重启 DSH 才会加载当前的源；在那之前只能看到旧 Host 返回的内容。',
@@ -258,6 +268,10 @@ window.__ModuleLoader__.load({
       .md-source{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--dsw-alias-label-primary);cursor:pointer}
       .md-source input{margin:0;accent-color:var(--dsw-alias-brand-primary)}
       .md-source--fixed{color:var(--dsw-alias-label-secondary);cursor:default}
+      .md-coverage{display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%;padding-top:2px;border-top:1px solid var(--dsw-alias-border-l1);margin-top:2px}
+      .md-coverage-title{font-size:11px;color:var(--dsw-alias-label-secondary);margin-right:2px}
+      .md-cover{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);border-radius:999px;padding:3px 8px}
+      .md-cover-state{color:var(--dsw-alias-label-secondary);font-size:10.5px}
       .md-search{flex:1 1 220px;min-width:150px;height:30px;padding:0 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;outline:none}
       .md-search::placeholder{color:var(--dsw-alias-label-secondary)}
       .md-search:focus{border-color:var(--dsw-alias-brand-primary)}
@@ -306,11 +320,11 @@ window.__ModuleLoader__.load({
       dsh: 'sourceDsh',
       codex: 'sourceCodex',
       antigravity: 'sourceAntigravity',
+      claude: 'sourceClaude',
       kim: 'sourceKim',
       myflicker: 'sourceMyFlicker',
       wechat: 'sourceWechat',
       files: 'sourceFiles',
-      discovered: 'sourceDiscovered',
       process: 'sourceProcess',
     }
     const SOURCE_IDS = Object.keys(SOURCE_KEYS)
@@ -318,13 +332,13 @@ window.__ModuleLoader__.load({
     const KIND_KEYS = {
       session: 'kindSession',
       'myflicker:session': 'kindMyFlicker',
-      app: 'kindDiscovered',
       job: 'kindJob',
       schedule: 'kindSchedule',
       goal: 'kindGoal',
       'team-task': 'kindTeamTask',
       codex: 'kindCodex',
       antigravity: 'kindAntigravity',
+      claude: 'kindClaude',
       channel: 'kindChannel',
       file: 'kindFile',
       process: 'kindProcess',
@@ -742,6 +756,29 @@ window.__ModuleLoader__.load({
                       onChange: () => toggle(id),
                     }),
                     h('span', null, t(SOURCE_KEYS[id])),
+                  ),
+                ),
+                h(
+                  'div',
+                  { className: 'md-coverage' },
+                  h('span', { className: 'md-coverage-title' }, t('coverage')),
+                  (Array.isArray(data?.harnesses) ? data.harnesses : []).map((harness) =>
+                    h(
+                      'span',
+                      { className: 'md-cover', key: 'cover:' + harness.id },
+                      h('span', { className: 'md-cover-name' }, harness.label),
+                      h(
+                        'span',
+                        { className: 'md-cover-state' },
+                        !harness.detected
+                          ? t('coverageMissing')
+                          : !harness.adapted
+                            ? t('coverageUnsupported')
+                            : harness.enabled
+                              ? t('coverageOn')
+                              : t('coverageOff'),
+                      ),
+                    ),
                   ),
                 ),
               ),

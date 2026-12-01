@@ -26,7 +26,7 @@ export const name = 'dsh-localdesk'
 
 export const inject = ['webServer', 'connection', 'agents']
 
-const VERSION = '0.10.0'
+const VERSION = '0.11.0'
 const ROUTE = '/dsh-localdesk'
 const STATE_PATH = `${ROUTE}/state`
 const OPEN_PATH = `${ROUTE}/open`
@@ -48,11 +48,11 @@ const SECTION_ORDER = [
   ['dsh', 'team-task'],
   ['codex', 'codex'],
   ['antigravity', 'antigravity'],
+  ['claude', 'claude'],
   ['myflicker', 'session'],
   ['kim', 'kim'],
   ['wechat', 'channel'],
   ['files', 'file'],
-  ['discovered', 'app'],
   ['process', 'process'],
 ]
 
@@ -66,6 +66,18 @@ const CHANNEL_ROOT = path.join(HOME, '.dsh', 'channel-wechat')
 const MYFLICKER_SESSIONS = path.join(HOME, '.myflicker', 'sessions')
 const MYCLI = path.join(HOME, '.local', 'bin', 'mycli')
 const ANTIGRAVITY_DB = path.join(HOME, '.gemini', 'antigravity', 'conversation_summaries.db')
+const CLAUDE_ROOT = path.join(HOME, '.claude', 'projects')
+const CLAUDE_FILES = 12
+const CLAUDE_HEAD_BYTES = 128 * 1024
+const CURSOR_ROOT = path.join(HOME, 'Library', 'Application Support', 'Cursor')
+const HARNESSES = [
+  { id: 'dsh', label: 'DSH', adapted: true, path: null },
+  { id: 'codex', label: 'Codex', adapted: true, path: CODEX_ROOT },
+  { id: 'antigravity', label: 'Antigravity', adapted: true, path: ANTIGRAVITY_DB },
+  { id: 'claude', label: 'Claude Code', adapted: true, path: CLAUDE_ROOT },
+  { id: 'myflicker', label: 'MyFlicker', adapted: true, path: MYFLICKER_SESSIONS },
+  { id: 'cursor', label: 'Cursor', adapted: false, path: CURSOR_ROOT },
+]
 const ANTIGRAVITY_QUERY =
   'select conversation_id, title, last_modified_time, status, agent_name, step_count, workspace_uris from conversation_summaries order by last_modified_time desc limit 24;'
 const KIM_CACHE_MS = 60_000
@@ -77,11 +89,8 @@ const SNAPSHOT_DIR = path.join(APP_SUPPORT, 'dsh-localdesk')
 const SNAPSHOT_FILE = path.join(SNAPSHOT_DIR, 'status.json')
 const SETTINGS_FILE = path.join(SNAPSHOT_DIR, 'settings.json')
 const OPEN_REQUEST_FILE = path.join(SNAPSHOT_DIR, 'open-request')
-const SOURCE_IDS = ['dsh', 'codex', 'antigravity', 'kim', 'myflicker', 'wechat', 'files', 'discovered', 'process']
+const SOURCE_IDS = ['dsh', 'codex', 'antigravity', 'claude', 'kim', 'myflicker', 'wechat', 'files', 'process']
 const SNAPSHOT_ITEMS = 24
-const DISCOVERY_MAX = 6
-const DISCOVERY_WINDOW_MS = 6 * 60 * 60 * 1000
-const DISCOVERY_EXCLUDE = /^(@|com\.|org\.|cn\.|net\.|io\.|Antigravity|Google|Chrome|Chromium|Firefox|Safari|Slack|Discord|Code|Cursor|Claude|WeChat|Kim|MyFlicker|DeepSeek|CrashReporter|DiagnosticReports|dsh-localdesk|MobileSync|Adobe|Microsoft|Zoom|Spotify|Logitech|Alfred|iTerm2|Warp|Postman)/i
 const CODEX_FILES = 12
 const CODEX_TAIL_BYTES = 65536
 const CODEX_HEAD_BYTES = 262144
@@ -527,6 +536,57 @@ async function scanAntigravity(ctx, now, signal) {
   return items
 }
 
+/* --------------------------------------------------------------- claude source */
+
+function claudeFacts(entry) {
+  let text
+  let cwd
+  let sessionId
+  try {
+    const head = readSlice(entry.file, 0, Math.min(entry.size, CLAUDE_HEAD_BYTES))
+    for (const line of head.split('\n').slice(0, 200)) {
+      let record
+      try {
+        record = JSON.parse(line)
+      } catch {
+        continue
+      }
+      if (!cwd && typeof record.cwd === 'string') cwd = record.cwd
+      if (!sessionId && record.sessionId) sessionId = String(record.sessionId)
+      if (text) continue
+      if (record.type !== 'user' || record.message?.role !== 'user') continue
+      const content = record.message.content
+      const part =
+        typeof content === 'string'
+          ? content
+          : Array.isArray(content)
+            ? content.find((block) => typeof block?.text === 'string')?.text
+            : undefined
+      if (typeof part === 'string' && part.trim()) text = part.replace(/\s+/g, ' ').trim()
+    }
+  } catch {}
+  return { text, cwd, sessionId: sessionId ?? path.basename(entry.file, '.jsonl') }
+}
+
+function scanClaude(now) {
+  if (!fs.existsSync(CLAUDE_ROOT)) return []
+  return newestFiles(CLAUDE_ROOT, '.jsonl', CLAUDE_FILES).map((entry) => {
+    const facts = claudeFacts(entry)
+    const status = now - entry.mtime < 3 * 60 * 1000 ? 'running' : 'idle'
+    return {
+      kind: 'claude',
+      key: facts.sessionId,
+      title: facts.text
+        ? clip(facts.text, 80)
+        : `${baseName(facts.cwd) ?? 'Claude Code'} · ${dayClock(entry.mtime)}`,
+      subtitle: facts.cwd,
+      status,
+      meta: cleanMeta(['Claude Code']),
+      changedAt: entry.mtime,
+    }
+  })
+}
+
 /* ----------------------------------------------------------------- kim source */
 
 let kimCache = { at: 0, items: [], error: undefined, running: false }
@@ -673,63 +733,6 @@ async function scanMyFlicker(ctx, now, signal) {
     })
   }
   return items
-}
-
-/* ----------------------------------------------------------- discovered source */
-
-/** Newest file mtime under one app-data dir, bounded to two levels and 80 entries. */
-function newestUnder(root) {
-  let newest = 0
-  let budget = 80
-  const read = (dir, depth) => {
-    let entries
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true })
-    } catch {
-      return
-    }
-    for (const entry of entries) {
-      if (budget <= 0) return
-      budget -= 1
-      const full = path.join(dir, entry.name)
-      try {
-        if (entry.isFile()) {
-          const stat = fs.statSync(full)
-          if (stat.mtimeMs > newest) newest = stat.mtimeMs
-        } else if (entry.isDirectory() && depth < 2) {
-          read(full, depth + 1)
-        }
-      } catch {}
-    }
-  }
-  read(root, 0)
-  return newest
-}
-
-function scanDiscovered(now) {
-  let entries
-  try {
-    entries = fs.readdirSync(APP_SUPPORT, { withFileTypes: true })
-  } catch {
-    return []
-  }
-  const rows = []
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue
-    if (DISCOVERY_EXCLUDE.test(entry.name)) continue
-    const root = path.join(APP_SUPPORT, entry.name)
-    const newest = newestUnder(root)
-    if (newest === 0 || now - newest > DISCOVERY_WINDOW_MS) continue
-    rows.push({ name: entry.name, newest })
-  }
-  rows.sort((a, b) => b.newest - a.newest)
-  return rows.slice(0, DISCOVERY_MAX).map((row) => ({
-    kind: 'app',
-    key: row.name,
-    title: row.name,
-    status: now - row.newest < 10 * 60 * 1000 ? 'changed' : 'idle',
-    changedAt: row.newest,
-  }))
 }
 
 /* --------------------------------------------------------------- codex source */
@@ -1023,6 +1026,19 @@ function sourceList(ctx) {
       scan: (now, signal) => scanAntigravity(ctx, now, signal),
     },
     {
+      id: 'claude',
+      kind: 'comms',
+      scope: 'process',
+      titleKey: 'sourceClaude',
+      depth: 'L1',
+      optional: true,
+      probe: () =>
+        fs.existsSync(CLAUDE_ROOT)
+          ? { available: true, confidence: 'medium', evidence: displayPath(CLAUDE_ROOT) }
+          : { available: false, confidence: 'low', evidence: 'no Claude Code projects' },
+      scan: (now) => scanClaude(now),
+    },
+    {
       id: 'kim',
       kind: 'comms',
       scope: 'process',
@@ -1073,19 +1089,6 @@ function sourceList(ctx) {
           : { available: false, confidence: 'low', evidence: 'no known app data dirs' }
       },
       scan: (now) => scanFiles(now),
-    },
-    {
-      id: 'discovered',
-      kind: 'watch',
-      scope: 'machine',
-      titleKey: 'sourceDiscovered',
-      depth: 'L0',
-      optional: true,
-      probe: () =>
-        fs.existsSync(APP_SUPPORT)
-          ? { available: true, confidence: 'medium', evidence: displayPath(APP_SUPPORT) }
-          : { available: false, confidence: 'low', evidence: 'no Application Support' },
-      scan: (now) => scanDiscovered(now),
     },
     {
       id: 'process',
@@ -1345,6 +1348,14 @@ async function readState(ctx) {
   const settings = {}
   for (const id of SOURCE_IDS) settings[id] = sourceEnabled(id)
 
+  const harnesses = HARNESSES.map((harness) => ({
+    id: harness.id,
+    label: harness.label,
+    adapted: harness.adapted,
+    detected: harness.path === null ? true : fs.existsSync(harness.path),
+    enabled: harness.adapted ? sourceEnabled(harness.id) : false,
+  }))
+
   let deskRequestAt
   try {
     const stat = fs.statSync(OPEN_REQUEST_FILE)
@@ -1355,6 +1366,7 @@ async function readState(ctx) {
     version: VERSION,
     generatedAt: Date.now(),
     settings: { sources: settings },
+    harnesses,
     deskRequestAt,
     now,
     budgetMs: Date.now() - started,

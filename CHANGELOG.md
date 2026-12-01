@@ -119,6 +119,17 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 - Antigravity source: reads `~/.gemini/antigravity/conversation_summaries.db` read-only (sqlite3, fixed query) and lists the 24 most recent conversations with title, workspace, step count and status. `CASCADE_RUN_STATUS_RUNNING` maps to running; idle conversations stay idle and do not enter the review queue. Clicking a row opens Antigravity.
 - Antigravity is excluded from the shallow app-discovery source so it no longer appears twice.
 
+## 0.11.0 - 2026-12-01
+
+### Added
+
+- Claude Code source: reads `~/.claude/projects/**/*.jsonl` heads for the first user message, cwd and session id; recent writes (<3 min) are running, otherwise idle; no jump.
+- Harness coverage in the Sources panel: DSH, Codex, Antigravity, Claude Code, MyFlicker and Cursor are listed with detected / adapted / enabled state, so "all harnesses" is visible instead of implied.
+
+### Removed
+
+- The generic Application Support discovery source. It could only prove that an app wrote a file, not that it had a task, and it duplicated dedicated sources. Chat sources (Kim, WeChat) stay enabled and opt-out through the existing switches.
+
 ## Unreleased
 
 ### Fixed

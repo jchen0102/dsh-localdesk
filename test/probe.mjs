@@ -60,6 +60,12 @@ const doneFile = writeCodex('rollout-done.jsonl', 'codex-done', '/tmp/done-proj'
 const doneAt = (Date.now() - 2 * 24 * 60 * 60 * 1000) / 1000
 fs.utimesSync(doneFile, doneAt, doneAt)
 
+const claudeDir = path.join(HOME, '.claude', 'projects', '-tmp-claude')
+fs.mkdirSync(claudeDir, { recursive: true })
+const claudeFile = path.join(claudeDir, 'session.jsonl')
+fs.writeFileSync(claudeFile, JSON.stringify({ type: 'user', sessionId: 'claude-0001', cwd: '/tmp/claude-proj', message: { role: 'user', content: [{ type: 'text', text: 'claude demo task' }] } }) + '\n')
+const past = (Date.now() - 2 * 60 * 60 * 1000) / 1000
+fs.utimesSync(claudeFile, past, past)
 fs.mkdirSync(path.join(HOME, '.dsh', 'channel-wechat', 'log'), { recursive: true })
 fs.writeFileSync(
   path.join(HOME, '.dsh', 'channel-wechat', 'peer-sessions.json'),
@@ -315,7 +321,7 @@ check('state carries the Host version', state.version === packageVersion, `${sta
 const sectionIds = state.sections.map((section) => section.id)
 check(
   'all nine sections present',
-  ['dsh:session', 'dsh:job', 'dsh:schedule', 'dsh:goal', 'dsh:team-task', 'codex:codex', 'myflicker:session', 'wechat:channel', 'files:file', 'discovered:app', 'process:process'].every((id) => sectionIds.includes(id)),
+  ['dsh:session', 'dsh:job', 'dsh:schedule', 'dsh:goal', 'dsh:team-task', 'codex:codex', 'claude:claude', 'myflicker:session', 'wechat:channel', 'files:file', 'process:process'].every((id) => sectionIds.includes(id)),
   sectionIds.join(','),
 )
 check('stats items counted', state.stats.items === 17, JSON.stringify(state.stats))
@@ -323,7 +329,7 @@ check('stats running counted', state.stats.running === 8, JSON.stringify(state.s
 check('stats executing excludes app processes', state.stats.executing === 6, JSON.stringify(state.stats))
 check('stats apps counted separately', state.stats.apps === 2, JSON.stringify(state.stats))
 check('stats waiting counted', state.stats.waiting === 1, JSON.stringify(state.stats))
-check('changed rows counted', state.stats.changed === 4, JSON.stringify(state.stats))
+check('changed rows counted', state.stats.changed === 3, JSON.stringify(state.stats))
 const snapFile = path.join(HOME, 'Library', 'Application Support', 'dsh-localdesk', 'status.json')
 const snap = JSON.parse(fs.readFileSync(snapFile, 'utf8'))
 check('desktop snapshot written', snap.schema === 1 && typeof snap.at === 'number' && snap.items.length > 0, JSON.stringify({ schema: snap.schema, items: snap.items?.length }))
@@ -354,10 +360,6 @@ check('myflicker session found', flickerItems.length === 1, JSON.stringify(flick
 check('myflicker title is the workspace basename', String(flickerItems[0]?.title ?? '').startsWith('flicker-proj'), JSON.stringify(flickerItems[0]?.title))
 check('myflicker session reports running', flickerItems[0]?.status === 'running', String(flickerItems[0]?.status))
 check('myflicker row opens the app', flickerItems[0]?.jump?.kind === 'app' && flickerItems[0].jump.app === 'MyFlicker', JSON.stringify(flickerItems[0]?.jump))
-const discovered = state.sections.find((section) => section.id === 'discovered:app')?.items ?? []
-check('discovered app found', discovered.length === 1 && discovered[0].title === 'AcmeTool', JSON.stringify(discovered.map((item) => item.title)))
-check('excluded app-data dir is not discovered', !discovered.some((item) => item.title === 'Google'))
-check('discovered row has no jump', discovered[0]?.jump === undefined, JSON.stringify(discovered[0]?.jump))
 
 const flickerSource = state.sources.find((source) => source.id === 'myflicker')
 check('myflicker source is healthy', flickerSource?.health?.status === 'ok', JSON.stringify(flickerSource?.health))
@@ -376,6 +378,10 @@ check(
   codexItems.find((item) => String(item.title ?? '').startsWith('done-proj'))?.status === 'done',
   JSON.stringify(codexItems.find((item) => String(item.title ?? '').startsWith('done-proj'))),
 )
+const claudeItems = state.sections.find((section) => section.id === 'claude:claude')?.items ?? []
+check('claude session listed', claudeItems.some((item) => item.title === 'claude demo task'), JSON.stringify(claudeItems.map((item) => item.title)))
+check('stale claude session is idle', claudeItems.find((item) => item.title === 'claude demo task')?.status === 'idle', JSON.stringify(claudeItems[0]?.status))
+
 const channelItems = state.sections.find((section) => section.id === 'wechat:channel')?.items ?? []
 check('wechat peer listed', channelItems[0]?.title === 'peer1', JSON.stringify(channelItems[0]))
 check('wechat peer links session', channelItems[0]?.jump?.kind === 'dsh-session' && channelItems[0].jump.sessionId === 'sess-alpha-0001', JSON.stringify(channelItems[0]?.jump))
@@ -404,6 +410,13 @@ const flickerOpen = await call(openRoute, makeReq('/dsh-localdesk/open', 'POST',
 check('myflicker opens through the allowlist', flickerOpen.statusCode === 200 && host.subprocess.spawned.some((argv) => argv.includes('-a') && argv.includes('MyFlicker')), flickerOpen.body)
 fs.writeFileSync(path.join(HOME, 'Library', 'Application Support', 'dsh-localdesk', 'open-request'), 'x', { mode: 0o600 })
 const requestState = JSON.parse((await call(route, makeReq('/dsh-localdesk/state'))).body)
+check(
+  'harness coverage lists adapted and unadapted',
+  Array.isArray(state.harnesses) &&
+    state.harnesses.some((harness) => harness.id === 'claude' && harness.adapted && harness.detected) &&
+    state.harnesses.some((harness) => harness.id === 'cursor' && !harness.adapted),
+  JSON.stringify(state.harnesses),
+)
 check('desk open request surfaces in state', typeof requestState.deskRequestAt === 'number', JSON.stringify({ at: requestState.deskRequestAt }))
 
 console.log('\nReview route')
@@ -423,12 +436,12 @@ const badReview = await call(openRoute, makeReq('/dsh-localdesk/review', 'POST',
 check('review requires an id', badReview.statusCode === 400, badReview.body)
 
 console.log('\nSettings route')
-const off = await call(openRoute, makeReq('/dsh-localdesk/settings', 'POST', JSON.stringify({ source: 'discovered', enabled: false })))
+const off = await call(openRoute, makeReq('/dsh-localdesk/settings', 'POST', JSON.stringify({ source: 'antigravity', enabled: false })))
 check('source can be disabled', off.statusCode === 200, off.body)
 const offState = JSON.parse((await call(openRoute, makeReq('/dsh-localdesk/state'))).body)
-check('disabled source leaves the state', !offState.sections.some((section) => section.id === 'discovered:app'), offState.sections.map((s) => s.id).join(','))
-check('disabled source is reported off', offState.settings?.sources?.discovered === false, JSON.stringify(offState.settings))
-const on = await call(openRoute, makeReq('/dsh-localdesk/settings', 'POST', JSON.stringify({ source: 'discovered', enabled: true })))
+check('disabled source leaves the state', !offState.sections.some((section) => section.id === 'antigravity:antigravity'), offState.sections.map((s) => s.id).join(','))
+check('disabled source is reported off', offState.settings?.sources?.antigravity === false, JSON.stringify(offState.settings))
+const on = await call(openRoute, makeReq('/dsh-localdesk/settings', 'POST', JSON.stringify({ source: 'antigravity', enabled: true })))
 check('source can be re-enabled', on.statusCode === 200, on.body)
 const dshOff = await call(openRoute, makeReq('/dsh-localdesk/settings', 'POST', JSON.stringify({ source: 'dsh', enabled: false })))
 check('dsh cannot be disabled', dshOff.statusCode === 400, dshOff.body)
