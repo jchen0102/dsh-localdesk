@@ -1,78 +1,93 @@
 # dsh-localdesk
 
-A read-only observatory for your machine: what is running right now, and what just changed.
+A local task radar for DSH and other coding harnesses: what is executing, what is waiting on you, and what finished but you have not reviewed yet.
 
 ![My desk: header, summary and the island](assets/hero.png)
 
+## What it shows
+
+| Section | Source | Per row |
+| --- | --- | --- |
+| DSH sessions | live Agents + each Session's own log | goal/objective or `cwd · time`, model, turn, last activity; click to open |
+| Background jobs | `jobs` registry events (all owners) | command, owner Session, progress, output size |
+| Scheduled tasks | `schedule.catalog()` | title, timing, next run, target Session |
+| Goals | `goals.get(agent)` | objective, phase, rounds |
+| Team tasks | `agentTeams.listTasks(agent)` | subject, status, owner, blocked |
+| Codex | `~/.codex/sessions/**/rollout-*.jsonl` (head + tail) | first user message as title, project, events, CLI version, provider |
+| Antigravity | `~/.gemini/antigravity/conversation_summaries.db` (read-only) | title, workspace, steps, `RUNNING`/`IDLE` |
+| Claude Code | `~/.claude/projects/**/*.jsonl` (head) | first user message as title, project, recent-write activity |
+| MyFlicker | `~/.myflicker/sessions` | workspace, Claude session, last write; click to open the app |
+| Kim | `mycli kim sessions` (metadata only) | unread conversations, unread count, last activity |
+| WeChat channel | DSH's own `~/.dsh/channel-wechat/peer-sessions.json` | peer, linked Session; click to open |
+| App data | mtimes under `.claude`, `.cursor` | which app data changed, when, which child moved |
+| Local apps | allowlisted `pgrep` | app name, matching processes; click to bring it forward |
+
+The generic Application Support discovery source was removed in 0.11.0: it could only prove that an app wrote a file, not that it had a task. Harness coverage is explicit instead — the Sources panel lists DSH, Codex, Antigravity, Claude Code, MyFlicker and Cursor with **detected / adapted / enabled** state.
+
+## The three numbers
+
+- **To review** — completed or failed, inside the last 72 hours and after the first install, until you tick ✓ or press **Mark all reviewed**. Stored in the plugin's own `reviewed.json` (0600, 30-day TTL).
+- **Executing** — real execution state from DSH sessions/jobs/goals/team tasks, the Codex `task_started` marker, Antigravity's run status, Claude Code's recent writes. Process rows do not count here.
+- **Waiting on me** — Kim unread conversations, blocked goals, waiting team tasks. WeChat has no unread source, so it stays at the channel level.
+
 ## Desktop island (macOS)
 
-The in-window island only exists while the DSH window is visible. For a system-wide pill, install the helper:
+The in-window island hides when the DSH window loses focus; the external helper hides when DSH is frontmost, so only one is visible at a time.
+
+The helper is a counts-only pill. Clicking it writes an open-desk request and activates DSH; the in-page island picks the request up on its next poll and switches the desk panel to `localdesk`.
 
 ```bash
 bash helper/install.sh     # builds the Swift helper and loads a LaunchAgent
 bash helper/uninstall.sh   # removes the LaunchAgent and the binary
 ```
 
-The helper reads `~/Library/Application Support/dsh-localdesk/status.json` (written by the Host every three seconds, mode 0600) and shows a counts-only pill; clicking it activates DSH and asks the in-page island to open the desk panel. It hides when DSH is frontmost or when the snapshot stops arriving. It is a locally built, unsigned binary; removing it is a one-liner.
+It reads `~/Library/Application Support/dsh-localdesk/status.json` (written by the Host every three seconds, mode 0600) and stops showing when the snapshot goes stale. It is a locally built, unsigned binary; removing it is a one-liner.
 
-## What it shows (0.4.1 / P4)
+## Source switches
 
-| Section | Source | Per row |
-| --- | --- | --- |
-| Sessions | live DSH Agents + each Session's own log | directory, model, turn, last activity; click to open |
-| Background jobs | `jobs` registry events (all owners) | command, owner Session, progress, output size |
-| Scheduled tasks | `schedule.catalog()` | title, timing, next run, target Session |
-| Goals | `goals.get(agent)` | objective, phase, rounds |
-| Team tasks | `agentTeams.listTasks(agent)` | subject, status, owner, blocked |
-| Codex sessions | `~/.codex/sessions/**/rollout-*.jsonl` (head + tail only) | project, event count, CLI version, provider, running/idle/done |
-| WeChat channel | DSH's own `~/.dsh/channel-wechat/peer-sessions.json` | peer, linked Session; click to open |
-| App data | mtimes under `.claude`, `.cursor`, Kim's data dirs | which app data changed, when, which child moved |
-| Local apps | allowlisted `pgrep` | app name, matching processes; click to bring it forward |
+The panel's **Sources** button turns any source except DSH on or off. Choices persist in `~/Library/Application Support/dsh-localdesk/settings.json` (0600) and apply without restarting the plugin. Chat sources (Kim, WeChat) are enabled by default and can be switched off; disabling a source removes its rows, its counts and its snapshot entries.
 
 ## Where it lives
 
 - Sidebar entry **My desk** (「我的工作台」) and its main panel.
-- A frame-wide island at the top of the window: collapsed it shows run / wait / changed counts and refreshes every 10s; click it for the top five items and an **Open desk** button. It hides itself when there is nothing to show, refreshes every 2.5s while open, and closes on Esc or an outside click.
-- One read-only route `GET /dsh-localdesk/state` behind the same connection trust as the app.
-- One action route `POST /dsh-localdesk/open`, used only when you click a row whose target is a local app. It accepts an allowlisted app name or an `http(s)` URL, never a shell string.
-
-## Filtering
-
-The desk has a search box (title, path, owner, meta, tags) and status chips (All / Running / Waiting / Changed). Filtering is client-side: the summary above stays global, section counts show what survived the filter, and an empty result says so instead of hiding the page.
+- A frame-wide island at the top of the window: counts, top five items, **Open desk**. It hides when there is nothing to show, refreshes every 2.5s while open, and closes on Esc or an outside click.
+- Routes behind the app's connection trust:
+  - `GET /dsh-localdesk/state`
+  - `POST /dsh-localdesk/open` (allowlisted app or `http(s)` URL, never a shell string)
+  - `POST /dsh-localdesk/settings` (`source`, `enabled`)
+  - `POST /dsh-localdesk/review` (`id`, or `{ all: true }`)
 
 ## Boundaries
 
-- **Read-only**: no Session event is appended, no task state changes, nothing leaves the machine.
-- **This process, this machine**: DSH items come from the current process; Codex, app-data and app rows come from the machine. Durable Sessions from other DSH processes are not listed yet (P2 scope kept this out).
-- **No content reads**: only metadata — titles, states, timestamps, counts.
-- **Kim is not read**: its local databases are SQLCipher-encrypted; only the separate `mycli` tool can open them. The Kim row you see comes from the generic app-data watcher, not from decryption.
-- Plugin subprocesses are not sandboxed by DSH, so every command this plugin runs is fixed-argv and allowlisted (see `docs/DECISIONS.md` D8).
+- **Metadata only**: titles, states, timestamps, counts. Message bodies are not read.
+- **Writes stay in the plugin's own cache**: `status.json`, `settings.json`, `reviewed.json`, `open-request`. No Session event is appended and no other app's state changes.
+- **Kim** is read through `mycli kim sessions` only (titles, unread counts, last activity); no `history`/`query`, no SQLCipher access.
+- **Antigravity** is read through a fixed read-only `sqlite3` query against `conversation_summaries.db`.
+- Plugin subprocesses are not sandboxed by DSH, so every command is fixed-argv and allowlisted.
+- A failing source is isolated: its card shows an error, the rest of the desk keeps rendering.
+
+## Filtering
+
+The desk has a search box (title, path, owner, meta, tags) and status chips (All / Running / Waiting / Changed / To review). Filtering is client-side: the summary above stays global, section counts show what survived the filter, and an empty result says so instead of hiding the page.
 
 ## Layout
 
-- Sources live in `index.js` behind one `Item` contract (see `docs/CONTRACTS.md`); the client renders that contract and nothing else.
-- `test/probe.mjs` runs both halves against fixtures and a fake Cordis context: `node test/probe.mjs` (64 checks).
-- The island is client-only; it reads the same `/state` route with a lower cadence while collapsed.
-- The screenshot above is a real window capture; it is cropped to the header area so no local paths, workspace names, or session content appear in it.
+- Sources live in `index.js` behind one `Item` contract; the client renders that contract and nothing else.
+- `test/probe.mjs` runs both halves against fixtures and a fake Cordis context: `node test/probe.mjs` (108 checks).
+- The Host reports its version through `/state`; if the page is newer than the Host half, the desk says so and asks for a restart instead of silently showing an older source set.
 
 ## Compatibility
 
 - Requires Node `^22.19.0 || >=24.0.0` (the DSH app runtime).
 - Hard dependencies: `webServer`, `connection`, `agents`. Without them the plugin does not activate.
-- Optional services: `jobs`, `schedule`, `goals`, `agentTeams`, `subprocess`. A profile that lacks one degrades per source — that source reports `unavailable`/`error`, every other source keeps working (the probe covers exactly this).
-- A source that fails at scan time is isolated: its card shows an error, the rest of the desk still renders.
-- The Host reports its version through `/state`; if the page is newer than the Host half (a client update without a restart), the desk says so and asks for a restart instead of silently showing an older source set.
+- Optional services: `jobs`, `schedule`, `goals`, `agentTeams`, `subprocess`. A profile that lacks one degrades per source; every other source keeps working.
+- Optional tools: `mycli` for Kim (source absent without it), `sqlite3` for Antigravity, the Swift helper for the desktop pill.
 
 ## Install
 
-Published as **`dsh-localdesk`** on npm:
+The npm package `dsh-localdesk` exists, but `latest` is still an older release while 0.11.0 is validated locally. Until the next publish, install this directory in DSH (Plugins > Add plugin) or use the GitHub checkout.
 
-```bash
-# In DSH: Plugins > Add plugin, then install the published package,
-# or install this directory for local development.
-```
-
-Ignore the `0.0.0-stage` placeholder version that npm creates for a brand-new package name; `latest` points at the real release.
+Ignore the `0.0.0-stage` placeholder version that npm creates for a brand-new package name.
 
 ## License
 
