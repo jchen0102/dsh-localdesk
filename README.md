@@ -13,7 +13,7 @@ bash helper/install.sh     # builds the Swift helper and loads a LaunchAgent
 bash helper/uninstall.sh   # removes the LaunchAgent and the binary
 ```
 
-The helper reads `~/Library/Application Support/dsh-localdesk/status.json` (written by the Host every three seconds, mode 0600), hides when DSH is frontmost or when the snapshot stops arriving, and opens the owning app (or DSH) when a row is clicked. It is a locally built, unsigned binary; removing it is a one-liner.
+The helper reads `~/Library/Application Support/dsh-localdesk/status.json` (written by the Host every three seconds, mode 0600) and shows a counts-only pill; clicking it activates DSH and asks the in-page island to open the desk panel. It hides when DSH is frontmost or when the snapshot stops arriving. It is a locally built, unsigned binary; removing it is a one-liner.
 
 ## What it shows (0.4.1 / P4)
 

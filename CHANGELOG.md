@@ -105,6 +105,13 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 - The desktop card uses the in-page card's exact metrics: 380 px, 12 px radius, 38 px header, 34 px rows, 44 px footer, 13 px titles, 11 px kind labels. It now paints with an explicit near-white fill and light hairlines instead of the system separator color, so it no longer looks like a darker, boxier control.
 - The helper stays on the primary display (`NSScreen.screens.first`) instead of following whichever screen is main.
 
+## 0.9.0 - 2026-12-01
+
+### Changed
+
+- The external island is now a pill only. Clicking it writes an open-desk request and activates DSH; the in-page island picks the request up on its next poll and switches the desk panel to `localdesk`. There is no second card outside the window, so the two islands can never present two different designs.
+- The collapsed in-page island polls every four seconds so the hand-off is quick.
+
 ## Unreleased
 
 ### Fixed

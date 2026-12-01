@@ -26,7 +26,7 @@ export const name = 'dsh-localdesk'
 
 export const inject = ['webServer', 'connection', 'agents']
 
-const VERSION = '0.8.3'
+const VERSION = '0.9.0'
 const ROUTE = '/dsh-localdesk'
 const STATE_PATH = `${ROUTE}/state`
 const OPEN_PATH = `${ROUTE}/open`
@@ -72,6 +72,7 @@ const APP_SUPPORT = path.join(HOME, 'Library', 'Application Support')
 const SNAPSHOT_DIR = path.join(APP_SUPPORT, 'dsh-localdesk')
 const SNAPSHOT_FILE = path.join(SNAPSHOT_DIR, 'status.json')
 const SETTINGS_FILE = path.join(SNAPSHOT_DIR, 'settings.json')
+const OPEN_REQUEST_FILE = path.join(SNAPSHOT_DIR, 'open-request')
 const SOURCE_IDS = ['dsh', 'codex', 'kim', 'myflicker', 'wechat', 'files', 'discovered', 'process']
 const SNAPSHOT_ITEMS = 24
 const DISCOVERY_MAX = 6
@@ -1277,10 +1278,17 @@ async function readState(ctx) {
   const settings = {}
   for (const id of SOURCE_IDS) settings[id] = sourceEnabled(id)
 
+  let deskRequestAt
+  try {
+    const stat = fs.statSync(OPEN_REQUEST_FILE)
+    if (Date.now() - stat.mtimeMs < 5 * 60 * 1000) deskRequestAt = stat.mtimeMs
+  } catch {}
+
   return {
     version: VERSION,
     generatedAt: Date.now(),
     settings: { sources: settings },
+    deskRequestAt,
     now,
     budgetMs: Date.now() - started,
     stats: {

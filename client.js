@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
     const NS = 'dsh-localdesk'
-    const VERSION = '0.8.3'
+    const VERSION = '0.9.0'
     const POLL_MS = 2500
 
     const EN = {
@@ -860,9 +860,20 @@ window.__ModuleLoader__.load({
           }
         }
         React.useEffect(() => clearHoverTimer, [])
-        const [state] = useDesk(expanded ? POLL_MS : 10000)
+        const [state] = useDesk(expanded ? POLL_MS : 4000)
         const rootRef = React.useRef(null)
+        const lastOpenRequest = React.useRef(0)
         const t = locale.bind(NS)
+
+        React.useEffect(() => {
+          const at = state.data?.deskRequestAt
+          if (typeof at !== 'number' || at <= lastOpenRequest.current) return
+          lastOpenRequest.current = at
+          try {
+            const layout = ctx && typeof ctx.get === 'function' ? ctx.get('layout') : undefined
+            if (layout && typeof layout.selectPanel === 'function') layout.selectPanel('localdesk')
+          } catch {}
+        }, [state.data?.deskRequestAt])
 
         React.useEffect(() => {
           if (!expanded) return
