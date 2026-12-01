@@ -148,6 +148,12 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 
 - Background job titles are extracted from the command instead of copying the whole shell string: a leading `cd … &&` is stripped, and a `for`/`while` loop is reduced to its last tool invocation (for example `npm publish`).
 
+## 0.12.0 - 2026-12-01
+
+### Changed
+
+- The desk is grouped by the task each row belongs to instead of by source. DSH jobs, goals, team tasks and schedules sit under their Session (header shows the Session's goal/objective); Codex, Antigravity, Claude Code, MyFlicker, Kim and WeChat conversations are their own task; files and processes fall into a "This machine" group. Each row carries a kind chip, and the task header is clickable when it has a target.
+
 ## Unreleased
 
 ### Fixed

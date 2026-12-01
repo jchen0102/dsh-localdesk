@@ -26,7 +26,7 @@ export const name = 'dsh-localdesk'
 
 export const inject = ['webServer', 'connection', 'agents']
 
-const VERSION = '0.11.3'
+const VERSION = '0.12.0'
 const ROUTE = '/dsh-localdesk'
 const STATE_PATH = `${ROUTE}/state`
 const OPEN_PATH = `${ROUTE}/open`
@@ -1208,6 +1208,9 @@ function writeSnapshot(state) {
           statusText: item.statusText,
           changedAt: item.changedAt,
           needsReview: item.needsReview === true,
+          ownerId: item.ownerId,
+          ownerTitle: item.ownerTitle,
+          ownerKind: item.ownerKind,
           jump: item.jump,
         })
       }
@@ -1341,6 +1344,34 @@ async function readState(ctx) {
 
   const allItems = sections.flatMap((section) => section.items)
   for (const item of allItems) item.needsReview = needsReview(item, now)
+
+  const sessionByJump = new Map()
+  for (const item of allItems) {
+    if (item.source === 'dsh' && item.kind === 'session' && item.jump?.sessionId) {
+      sessionByJump.set(String(item.jump.sessionId), item)
+    }
+  }
+  for (const item of allItems) {
+    if (item.source === 'dsh' && item.kind === 'session') {
+      item.ownerId = item.id
+      item.ownerTitle = item.title
+      item.ownerKind = 'session'
+    } else if (item.jump?.kind === 'dsh-session') {
+      const sessionId = String(item.jump.sessionId)
+      const owner = sessionByJump.get(sessionId)
+      item.ownerId = owner ? owner.id : `dsh:session:${sessionId}`
+      item.ownerTitle = owner ? owner.title : item.subtitle || 'DSH 会话'
+      item.ownerKind = 'session'
+    } else if (item.source === 'files' || item.source === 'process') {
+      item.ownerId = 'machine'
+      item.ownerTitle = '本机'
+      item.ownerKind = 'machine'
+    } else {
+      item.ownerId = item.id
+      item.ownerTitle = item.title
+      item.ownerKind = item.kind
+    }
+  }
   const recentlyChanged = allItems.filter((item) => item.status === 'changed').length
   const pendingReview = allItems.filter((item) => item.needsReview).length
   const executing = allItems.filter((item) => item.status === 'running' && item.source !== 'process').length

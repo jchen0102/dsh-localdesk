@@ -4,6 +4,8 @@ A local task radar for DSH and other coding harnesses: what is executing, what i
 
 ![My desk: header, summary and the island](assets/hero.png)
 
+The desk is grouped by **task**, not by source: a Session is the group, and its jobs, goals, team tasks and schedules are rows under it. Harness conversations are their own group; files and processes fall into "This machine".
+
 ## What it shows
 
 | Section | Source | Per row |

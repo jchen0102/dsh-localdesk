@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
     const NS = 'dsh-localdesk'
-    const VERSION = '0.11.3'
+    const VERSION = '0.12.0'
     const POLL_MS = 2500
 
     const EN = {
@@ -236,6 +236,10 @@ window.__ModuleLoader__.load({
       .md-cardtitle{font-size:13.5px;font-weight:600}
       .md-count{font-size:11px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary);border:1px solid var(--dsw-alias-border-l1);border-radius:999px;padding:1px 7px}
       .md-scope{margin-left:auto;font-size:11px;color:var(--dsw-alias-label-secondary);display:inline-flex;align-items:center;gap:5px}
+      .md-cardhead--click{cursor:pointer}
+      .md-cardhead--click:hover{background:var(--dsw-alias-bg-layer-2)}
+      .md-kind{font-size:10px;line-height:1;color:var(--dsw-alias-label-secondary);border:1px solid var(--dsw-alias-border-l1);border-radius:999px;padding:2px 6px;white-space:nowrap}
+      .md-kindchip{flex:none;font-size:10px;line-height:1;color:var(--dsw-alias-label-secondary);border:1px solid var(--dsw-alias-border-l1);border-radius:999px;padding:1px 5px;white-space:nowrap}
       .md-row{position:relative;display:flex;align-items:center;gap:10px;padding:9px 14px;border-top:1px solid var(--dsw-alias-border-l1);transition:background .12s ease}
       .md-row::before{content:'';position:absolute;left:0;top:8px;bottom:8px;width:2px;border-radius:2px;background:transparent;transition:background .12s ease}
       .md-row--click{cursor:pointer}
@@ -533,7 +537,7 @@ window.__ModuleLoader__.load({
             .catch(() => setNotice(t('openFailed')))
         }
 
-        const rowFor = (item) => {
+        const rowFor = (item, showKind) => {
           const clickable = Boolean(item.jump)
           const meta = [item.subtitle, ...(Array.isArray(item.meta) ? item.meta : [])]
             .filter((value) => typeof value === 'string' && value.length > 0)
@@ -564,6 +568,7 @@ window.__ModuleLoader__.load({
               h(
                 'span',
                 { className: 'md-titlerow' },
+                showKind ? h('span', { className: 'md-kindchip' }, t(KIND_KEYS[item.kind] ?? 'kindItems')) : null,
                 h('span', { className: 'md-title' }, String(item.title ?? '')),
                 item.needsReview ? h('span', { className: 'md-reviewflag' }, t('review')) : null,
                 Array.isArray(item.tags) && item.tags.length > 0
@@ -621,15 +626,41 @@ window.__ModuleLoader__.load({
           return haystack.includes(needle)
         }
         const filtering = needle.length > 0 || statusFilter !== 'all'
-        const visibleSections = sections
-          .map((section) => ({ ...section, items: (section.items ?? []).filter(matches) }))
-          .filter((section) => section.items.length > 0)
 
-        const scopeLabel = (sourceId) => {
-          const source = sources.find((entry) => entry.id === sourceId)
-          if (!source) return ''
-          return source.scope === 'machine' ? t('scopeMachine') : t('scopeProcess')
+        const allGroups = []
+        const groupByOwner = new Map()
+        for (const section of sections) {
+          for (const item of section.items ?? []) {
+            const key = item.ownerId || item.id
+            let group = groupByOwner.get(key)
+            if (!group) {
+              group = {
+                id: key,
+                title: item.ownerTitle || item.title,
+                kind: item.ownerKind || item.kind,
+                owner: null,
+                items: [],
+              }
+              groupByOwner.set(key, group)
+              allGroups.push(group)
+            }
+            group.items.push(item)
+            if (item.id === key) group.owner = item
+          }
         }
+        const rankOf = (item) =>
+          item.needsReview ? 0 : item.status === 'running' ? 1 : item.status === 'waiting' ? 2 : item.status === 'changed' ? 3 : 4
+        const visibleGroups = allGroups
+          .map((group) => ({ ...group, items: group.items.filter(matches) }))
+          .filter((group) => group.items.length > 0)
+          .sort((a, b) => {
+            const ra = Math.min(...a.items.map(rankOf))
+            const rb = Math.min(...b.items.map(rankOf))
+            if (ra !== rb) return ra - rb
+            const ta = Math.max(...a.items.map((item) => item.changedAt ?? 0))
+            const tb = Math.max(...b.items.map((item) => item.changedAt ?? 0))
+            return tb - ta
+          })
 
         const stat = (label, value, tone) =>
           h(
@@ -791,36 +822,71 @@ window.__ModuleLoader__.load({
             )
           }
 
-          if (filtering && visibleSections.length === 0) {
+          if (filtering && visibleGroups.length === 0) {
             body.push(h('div', { className: 'md-empty', key: 'nomatch' }, t('noMatch')))
           }
 
-          for (const section of visibleSections) {
-            const error = sourceError(section.source)
+          for (const group of visibleGroups) {
+            const head = group.owner
+            const headClickable = Boolean(head && head.jump)
+            const headStatus = head
+              ? statusTextLabel(t, head.statusText) || statusLabel(t, head.status)
+              : ''
             body.push(
               h(
                 'section',
-                { className: 'md-card', key: section.id },
+                { className: 'md-card', key: 'group:' + group.id },
                 h(
                   'div',
-                  { className: 'md-cardhead' },
-                  h('span', { className: 'md-cardtitle' }, sectionTitle(section.kind)),
-                  h('span', { className: 'md-count' }, String((section.items ?? []).length)),
+                  {
+                    className: 'md-cardhead' + (headClickable ? ' md-cardhead--click' : ''),
+                    role: headClickable ? 'button' : undefined,
+                    tabIndex: headClickable ? 0 : undefined,
+                    onClick: headClickable ? () => activate(head) : undefined,
+                    onKeyDown: headClickable
+                      ? (event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault()
+                            activate(head)
+                          }
+                        }
+                      : undefined,
+                  },
                   h(
                     'span',
-                    { className: 'md-scope' },
-                    error
-                      ? h('span', { className: 'md-dot', style: { background: ERROR } })
-                      : h('span', { className: 'md-dot', style: { background: SUCCESS } }),
-                    scopeLabel(section.source),
+                    { className: 'md-dot', style: { background: head ? toneOf(head.status) : IDLE } },
                   ),
+                  h('span', { className: 'md-cardtitle' }, String(group.title ?? '')),
+                  h('span', { className: 'md-kind' }, t(KIND_KEYS[group.kind] ?? 'kindItems')),
+                  h('span', { className: 'md-count' }, String(group.items.length)),
+                  headStatus ? h('span', { className: 'md-scope' }, headStatus) : null,
+                  head && head.needsReview
+                    ? h(
+                        'button',
+                        {
+                          className: 'md-reviewbtn',
+                          type: 'button',
+                          title: t('reviewOne'),
+                          'aria-label': t('reviewOne'),
+                          onClick: (event) => {
+                            event.stopPropagation()
+                            markReviewed(head.id)
+                          },
+                        },
+                        '✓ ' + t('reviewSeen'),
+                      )
+                    : null,
                 ),
-                (section.items ?? []).map(rowFor),
-                section.hidden > 0
-                  ? h('div', { className: 'md-more', key: 'more' }, `+${section.hidden} ${t('hidden')}`)
-                  : null,
+                group.items
+                  .filter((item) => !head || item.id !== head.id)
+                  .map((item) => rowFor(item, true)),
               ),
             )
+          }
+
+          const hiddenTotal = sections.reduce((total, section) => total + (section.hidden ?? 0), 0)
+          if (!filtering && hiddenTotal > 0) {
+            body.push(h('div', { className: 'md-more', key: 'hidden' }, `+${hiddenTotal} ${t('hidden')}`))
           }
 
           for (const source of sources) {

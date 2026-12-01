@@ -628,7 +628,7 @@ check(
 )
 check('stats localized', rendered.includes('待 review') && rendered.includes('执行中') && rendered.includes('源'))
 check('row content rendered', rendered.some((line) => line.includes('pnpm -r test')))
-check('source scope label rendered', rendered.includes('本进程') && rendered.includes('本机'))
+check('grouped view renders the machine group', rendered.includes('本机'))
 check('open failure notice absent initially', !rendered.includes('打不开目标'))
 
 const clickable = collect(render(state), (node) => node.props?.role === 'button')
