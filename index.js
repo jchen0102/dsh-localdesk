@@ -26,7 +26,7 @@ export const name = 'dsh-localdesk'
 
 export const inject = ['webServer', 'connection', 'agents']
 
-const VERSION = '0.11.2'
+const VERSION = '0.11.3'
 const ROUTE = '/dsh-localdesk'
 const STATE_PATH = `${ROUTE}/state`
 const OPEN_PATH = `${ROUTE}/open`
@@ -218,6 +218,20 @@ function jobsByOwnerLabels(sessions) {
   return labels
 }
 
+function jobTitle(view) {
+  let raw = String(view.label ?? '').replace(/\s+/g, ' ').trim()
+  if (!raw) return String(view.kind ?? 'job')
+  raw = raw.replace(/^cd\s+\S+\s*&&\s*/, '')
+  if (/^(for|while)\b/.test(raw)) {
+    const matches = [...raw.matchAll(/\b(npm|pnpm|yarn|npx|git|node|bun|python3?|swift|sqlite3|mycli|curl|open|pkill)\s+([a-z][\w-]*)/gi)]
+    if (matches.length > 0) {
+      const last = matches[matches.length - 1]
+      return clip(`${last[1]} ${last[2]}`, 60)
+    }
+  }
+  return clip(raw, 60)
+}
+
 function collectJobs(ctx, agents, labels) {
   const service = ctx.get('jobs')
   if (!service) return []
@@ -235,7 +249,7 @@ function collectJobs(ctx, agents, labels) {
     const owner = view.owner === undefined ? undefined : String(view.owner)
     entries.push({
       key: String(view.id),
-      title: view.label,
+      title: jobTitle(view),
       subtitle: owner === undefined ? undefined : labels.get(owner),
       status:
         view.status === 'running' || view.status === 'stopping'

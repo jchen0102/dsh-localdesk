@@ -142,6 +142,12 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 
 - Review affordance is explicit: rows that need review carry a "To review" badge, a brand left edge and tint, and a labelled "✓ Seen" pill instead of a small unlabelled circle. The bulk "Mark all reviewed" button is highlighted too.
 
+## 0.11.3 - 2026-12-01
+
+### Changed
+
+- Background job titles are extracted from the command instead of copying the whole shell string: a leading `cd … &&` is stripped, and a `for`/`while` loop is reduced to its last tool invocation (for example `npm publish`).
+
 ## Unreleased
 
 ### Fixed
