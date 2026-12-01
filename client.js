@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
     const NS = 'dsh-localdesk'
-    const VERSION = '0.11.1'
+    const VERSION = '0.11.2'
     const POLL_MS = 2500
 
     const EN = {
@@ -104,6 +104,7 @@ window.__ModuleLoader__.load({
       review: 'To review',
       reviewAll: 'Mark all reviewed',
       reviewOne: 'Mark reviewed',
+      reviewSeen: 'Seen',
       coverage: 'Harness coverage',
       coverageOn: 'on',
       coverageOff: 'off',
@@ -203,6 +204,7 @@ window.__ModuleLoader__.load({
       review: '待 review',
       reviewAll: '全部已看',
       reviewOne: '标记已看',
+      reviewSeen: '已看',
       coverage: 'Harness 覆盖',
       coverageOn: '已接入',
       coverageOff: '已关闭',
@@ -241,9 +243,12 @@ window.__ModuleLoader__.load({
       .md-row--click:hover::before{background:var(--dsw-alias-border-l2)}
       .md-row--click:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
       .md-dot{flex:none;width:7px;height:7px;border-radius:999px}
-      .md-row--review{background:color-mix(in srgb, var(--dsw-alias-brand-primary) 4%, transparent)}
-      .md-reviewbtn{appearance:none;flex:none;width:20px;height:20px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-size:11px;line-height:1;cursor:pointer;padding:0}
-      .md-reviewbtn:hover{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-brand-primary)}
+      .md-row--review{background:color-mix(in srgb, var(--dsw-alias-brand-primary) 5%, transparent);box-shadow:inset 2px 0 0 var(--dsw-alias-brand-primary)}
+      .md-reviewbtn{appearance:none;flex:none;height:22px;padding:0 10px;border-radius:999px;border:1px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 45%, transparent);background:color-mix(in srgb, var(--dsw-alias-brand-primary) 12%, transparent);color:var(--dsw-alias-brand-primary);font:inherit;font-size:11px;font-weight:600;line-height:1;cursor:pointer;white-space:nowrap}
+      .md-reviewbtn:hover{background:color-mix(in srgb, var(--dsw-alias-brand-primary) 22%, transparent);border-color:var(--dsw-alias-brand-primary)}
+      .md-reviewflag{flex:none;font-size:10px;font-weight:600;line-height:1;padding:3px 7px;border-radius:999px;color:var(--dsw-alias-brand-primary);background:color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, transparent);border:1px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 30%, transparent);white-space:nowrap}
+      .md-btn--review{border-color:color-mix(in srgb, var(--dsw-alias-brand-primary) 45%, transparent);color:var(--dsw-alias-brand-primary);background:color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, transparent);font-weight:600}
+      .md-btn--review:hover{background:color-mix(in srgb, var(--dsw-alias-brand-primary) 20%, transparent)}
       .md-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
       .md-titlerow{display:flex;align-items:center;gap:6px;min-width:0}
       .md-title{flex:0 1 auto;min-width:0;font-size:13px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -560,6 +565,7 @@ window.__ModuleLoader__.load({
                 'span',
                 { className: 'md-titlerow' },
                 h('span', { className: 'md-title' }, String(item.title ?? '')),
+                item.needsReview ? h('span', { className: 'md-reviewflag' }, t('review')) : null,
                 Array.isArray(item.tags) && item.tags.length > 0
                   ? h(
                       'span',
@@ -593,7 +599,7 @@ window.__ModuleLoader__.load({
                       markReviewed(item.id)
                     },
                   },
-                  '✓',
+                  '✓ ' + t('reviewSeen'),
                 )
               : null,
           )
@@ -854,7 +860,7 @@ window.__ModuleLoader__.load({
                 { className: 'md-actions' },
                 h('span', { className: 'md-updated' }, state.at ? `${t('updated')} ${ago(t, state.at, now)}` : ''),
                 stats.review > 0
-                  ? h('button', { className: 'md-btn', type: 'button', onClick: markAllReviewed }, `${t('reviewAll')} ${stats.review}`)
+                  ? h('button', { className: 'md-btn md-btn--review', type: 'button', onClick: markAllReviewed }, `${t('reviewAll')} ${stats.review}`)
                   : null,
                 h('button', { className: 'md-btn', type: 'button', 'aria-expanded': showSources, onClick: () => setShowSources((value) => !value) }, t('sources')),
                 h('button', { className: 'md-btn', type: 'button', onClick: refresh }, t('refresh')),

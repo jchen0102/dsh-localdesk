@@ -136,6 +136,12 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 
 - Done/failed items without a completion timestamp no longer stay in the review queue forever (team tasks and ended schedules hit this). The review window requires a timestamp.
 
+## 0.11.2 - 2026-12-01
+
+### Changed
+
+- Review affordance is explicit: rows that need review carry a "To review" badge, a brand left edge and tint, and a labelled "✓ Seen" pill instead of a small unlabelled circle. The bulk "Mark all reviewed" button is highlighted too.
+
 ## Unreleased
 
 ### Fixed
