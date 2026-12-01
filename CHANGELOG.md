@@ -154,6 +154,12 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 
 - The desk is grouped by the task each row belongs to instead of by source. DSH jobs, goals, team tasks and schedules sit under their Session (header shows the Session's goal/objective); Codex, Antigravity, Claude Code, MyFlicker, Kim and WeChat conversations are their own task; files and processes fall into a "This machine" group. Each row carries a kind chip, and the task header is clickable when it has a target.
 
+## 0.12.1 - 2026-12-01
+
+### Changed
+
+- The island card follows the same task grouping: it shows up to five owning tasks with an item count instead of raw job/command rows, and clicking a group opens its session or conversation.
+
 ## Unreleased
 
 ### Fixed

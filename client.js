@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
     const NS = 'dsh-localdesk'
-    const VERSION = '0.12.0'
+    const VERSION = '0.12.1'
     const POLL_MS = 2500
 
     const EN = {
@@ -93,6 +93,7 @@ window.__ModuleLoader__.load({
       islandHint: 'Esc to close',
       islandEmpty: 'Nothing to show',
       islandPreviewHint: 'click to expand',
+      groupItems: 'items',
       islandStaleFlag: 'restart',
       islandSourceFlag: 'source error',
       searchPlaceholder: 'Filter by title, path, or owner',
@@ -193,6 +194,7 @@ window.__ModuleLoader__.load({
       islandHint: 'Esc 收起',
       islandEmpty: '暂时没有可显示的',
       islandPreviewHint: '点击展开',
+      groupItems: '项',
       islandStaleFlag: '重启生效',
       islandSourceFlag: '源异常',
       searchPlaceholder: '按标题、路径或归属筛选',
@@ -1040,12 +1042,28 @@ window.__ModuleLoader__.load({
 
         const items = []
         for (const section of sections) for (const item of section.items ?? []) items.push(item)
-        items.sort((a, b) => {
-          const rank = (item) => (item.needsReview ? 0 : item.status === 'running' ? 1 : item.status === 'waiting' ? 2 : item.status === 'changed' ? 3 : 4)
-          if (rank(a) !== rank(b)) return rank(a) - rank(b)
-          return (b.changedAt ?? 0) - (a.changedAt ?? 0)
+        const rankOf = (item) => (item.needsReview ? 0 : item.status === 'running' ? 1 : item.status === 'waiting' ? 2 : item.status === 'changed' ? 3 : 4)
+        const groupMap = new Map()
+        const groups = []
+        for (const item of items) {
+          const key = item.ownerId || item.id
+          let group = groupMap.get(key)
+          if (!group) {
+            group = { id: key, title: item.ownerTitle || item.title, owner: null, items: [], changedAt: 0 }
+            groupMap.set(key, group)
+            groups.push(group)
+          }
+          group.items.push(item)
+          if (item.id === key) group.owner = item
+          group.changedAt = Math.max(group.changedAt, item.changedAt ?? 0)
+        }
+        groups.sort((a, b) => {
+          const ra = Math.min(...a.items.map(rankOf))
+          const rb = Math.min(...b.items.map(rankOf))
+          if (ra !== rb) return ra - rb
+          return b.changedAt - a.changedAt
         })
-        const top = items.slice(0, 5)
+        const top = groups.slice(0, 5)
 
         const metrics = []
         if (stats.review) metrics.push(['review', stats.review])
@@ -1102,7 +1120,8 @@ window.__ModuleLoader__.load({
             : null,
         )
 
-        const previewItem = top[0]
+        const previewGroup = top[0]
+        const previewItem = previewGroup ? previewGroup.owner || previewGroup.items[0] : null
         const previewLine = [
           stats.review ? `${stats.review} ${t('islandReview')}` : '',
           stats.executing ? `${stats.executing} ${t('islandRun')}` : '',
@@ -1121,7 +1140,7 @@ window.__ModuleLoader__.load({
                       'div',
                       { className: 'mi-previewrow' },
                       h('span', { className: 'mi-dot', style: { background: toneOf(previewItem.status) } }),
-                      h('span', { className: 'mi-previewtitle' }, String(previewItem.title ?? '')),
+                      h('span', { className: 'mi-previewtitle' }, String(previewGroup?.title ?? previewItem.title ?? '')),
                       h('span', { className: 'mi-previewstatus' }, statusTextLabel(t, previewItem.statusText) || statusLabel(t, previewItem.status)),
                     )
                   : h('div', { className: 'mi-previewhint' }, t('islandEmpty')),
@@ -1141,24 +1160,30 @@ window.__ModuleLoader__.load({
               ),
               top.length === 0
                 ? h('div', { className: 'mi-empty' }, t('islandEmpty'))
-                : top.map((item) =>
-                    h(
+                : top.map((group) => {
+                    const target = group.owner || group.items[0]
+                    const status = group.items.some((item) => item.needsReview)
+                      ? 'waiting'
+                      : group.items.some((item) => item.status === 'running')
+                        ? 'running'
+                        : group.items[0]?.status
+                    return h(
                       'button',
                       {
                         className: 'mi-row',
                         type: 'button',
-                        key: item.id,
-                        title: item.title,
+                        key: group.id,
+                        title: group.title,
                         onClick: () => {
                           setExpanded(false)
-                          activateItem(ctx, item)
+                          activateItem(ctx, target)
                         },
                       },
-                      h('span', { className: 'mi-dot', style: { background: toneOf(item.status) } }),
-                      h('span', { className: 'mi-rowtitle' }, String(item.title ?? '')),
-                      h('span', { className: 'mi-rowmeta' }, t(KIND_KEYS[item.kind] ?? 'kindItems')),
-                    ),
-                  ),
+                      h('span', { className: 'mi-dot', style: { background: toneOf(status) } }),
+                      h('span', { className: 'mi-rowtitle' }, String(group.title ?? '')),
+                      h('span', { className: 'mi-rowmeta' }, `${group.items.length} ${t('groupItems')}`),
+                    )
+                  }),
               h(
                 'div',
                 { className: 'mi-foot' },
