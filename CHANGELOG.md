@@ -98,6 +98,13 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 
 - The desktop helper card now follows the in-page island's exact card spec: 380 px, 12 px radius, 33 px header, 30 px rows with separators, 12.5 px titles, kind labels, and a 40 px footer with the same button. Esc also collapses it (the helper becomes key while open).
 
+## 0.8.3 - 2026-12-01
+
+### Changed
+
+- The desktop card uses the in-page card's exact metrics: 380 px, 12 px radius, 38 px header, 34 px rows, 44 px footer, 13 px titles, 11 px kind labels. It now paints with an explicit near-white fill and light hairlines instead of the system separator color, so it no longer looks like a darker, boxier control.
+- The helper stays on the primary display (`NSScreen.screens.first`) instead of following whichever screen is main.
+
 ## Unreleased
 
 ### Fixed

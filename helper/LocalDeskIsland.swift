@@ -107,6 +107,20 @@ private func drawText(
         .draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
 }
 
+private func cardFill() -> NSColor {
+    NSColor(name: nil) { appearance in
+        let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return dark ? NSColor(calibratedWhite: 0.17, alpha: 0.99) : NSColor(calibratedWhite: 1.0, alpha: 0.99)
+    }
+}
+
+private func hairline() -> NSColor {
+    NSColor(name: nil) { appearance in
+        let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return dark ? NSColor.white.withAlphaComponent(0.10) : NSColor.black.withAlphaComponent(0.08)
+    }
+}
+
 final class IslandView: NSView {
     var snapshot: Snapshot? {
         didSet { rebuild() }
@@ -123,9 +137,9 @@ final class IslandView: NSView {
 
     let collapsedSize = NSSize(width: 282, height: 34)
     let cardWidth: CGFloat = 380
-    private let headerH: CGFloat = 33
-    private let rowH: CGFloat = 30
-    private let footerH: CGFloat = 40
+    private let headerH: CGFloat = 38
+    private let rowH: CGFloat = 34
+    private let footerH: CGFloat = 44
     private let maxRows = 5
 
     override var isFlipped: Bool { true }
@@ -156,9 +170,9 @@ final class IslandView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let body = bounds.insetBy(dx: 1, dy: 1)
         let path = NSBezierPath(roundedRect: body, xRadius: 12, yRadius: 12)
-        NSColor.windowBackgroundColor.setFill()
+        cardFill().setFill()
         path.fill()
-        NSColor.separatorColor.withAlphaComponent(0.7).setStroke()
+        hairline().setStroke()
         path.lineWidth = 1
         path.stroke()
 
@@ -198,18 +212,18 @@ final class IslandView: NSView {
     }
 
     private func drawExpanded(_ snap: Snapshot) {
-        drawText("我的工作台", NSRect(x: 13, y: 9, width: 220, height: 18), size: 12.5, weight: .semibold)
+        drawText("我的工作台", NSRect(x: 14, y: 10, width: 220, height: 19), size: 13, weight: .semibold)
         drawText(
             "\(snap.stats.items ?? rows.count)",
-            NSRect(x: bounds.width - 60, y: 10, width: 47, height: 16),
-            size: 11,
+            NSRect(x: bounds.width - 60, y: 11, width: 47, height: 17),
+            size: 11.5,
             color: .secondaryLabelColor,
             align: .right
         )
 
         for (index, item) in rows.enumerated() {
             let y = headerH + CGFloat(index) * rowH
-            NSColor.separatorColor.withAlphaComponent(0.55).setStroke()
+            hairline().setStroke()
             let line = NSBezierPath()
             line.move(to: NSPoint(x: 0, y: y))
             line.line(to: NSPoint(x: bounds.width, y: y))
@@ -217,12 +231,12 @@ final class IslandView: NSView {
             line.stroke()
 
             statusColor(item.needsReview == true ? "waiting" : item.status).setFill()
-            NSBezierPath(ovalIn: NSRect(x: 13, y: y + 12, width: 6, height: 6)).fill()
-            drawText(item.title, NSRect(x: 27, y: y + 7, width: bounds.width - 120, height: 18), size: 12.5)
+            NSBezierPath(ovalIn: NSRect(x: 14, y: y + 14, width: 7, height: 7)).fill()
+            drawText(item.title, NSRect(x: 29, y: y + 8, width: bounds.width - 124, height: 19), size: 13)
             drawText(
                 kindLabel(item),
-                NSRect(x: bounds.width - 92, y: y + 8, width: 79, height: 16),
-                size: 10.5,
+                NSRect(x: bounds.width - 96, y: y + 9, width: 82, height: 17),
+                size: 11,
                 color: .secondaryLabelColor,
                 align: .right
             )
@@ -232,25 +246,25 @@ final class IslandView: NSView {
         }
 
         let footerTop = bounds.height - footerH
-        NSColor.separatorColor.withAlphaComponent(0.55).setStroke()
+        hairline().setStroke()
         let footerLine = NSBezierPath()
         footerLine.move(to: NSPoint(x: 0, y: footerTop))
         footerLine.line(to: NSPoint(x: bounds.width, y: footerTop))
         footerLine.lineWidth = 1
         footerLine.stroke()
 
-        let button = NSRect(x: 13, y: footerTop + 9, width: 88, height: 22)
+        let button = NSRect(x: 14, y: footerTop + 10, width: 100, height: 24)
         let buttonPath = NSBezierPath(roundedRect: button, xRadius: 7, yRadius: 7)
         NSColor.controlBackgroundColor.setFill()
         buttonPath.fill()
-        NSColor.separatorColor.setStroke()
+        hairline().setStroke()
         buttonPath.lineWidth = 1
         buttonPath.stroke()
-        drawText("打开工作台", NSRect(x: 13, y: footerTop + 13, width: 88, height: 16), size: 11.5, align: .center)
+        drawText("打开工作台", NSRect(x: 14, y: footerTop + 15, width: 100, height: 16), size: 11.5, align: .center)
         drawText(
             "Esc 收起",
-            NSRect(x: bounds.width - 90, y: footerTop + 13, width: 77, height: 16),
-            size: 10.5,
+            NSRect(x: bounds.width - 94, y: footerTop + 15, width: 80, height: 17),
+            size: 11,
             color: .secondaryLabelColor,
             align: .right
         )
@@ -278,7 +292,7 @@ final class IslandView: NSView {
         }
 
         let footerY = bounds.height - footerH
-        if p.y >= footerY, p.x <= 110 {
+        if p.y >= footerY, p.x <= 118 {
             openApp("DeepSeek Harness")
             collapse()
             return
@@ -347,7 +361,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        let screen = NSScreen.main ?? NSScreen.screens[0]
+        let screen = NSScreen.screens.first ?? NSScreen.main ?? NSScreen.screens[0]
         let size = NSSize(width: 282, height: 34)
         let frame = NSRect(
             x: screen.visibleFrame.midX - size.width / 2,
@@ -365,7 +379,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         view = IslandView(frame: NSRect(origin: .zero, size: size))
         view.onResize = { [weak self] size in
             guard let self, let window = self.window else { return }
-            let visible = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+            let visible = (NSScreen.screens.first ?? NSScreen.main ?? NSScreen.screens[0]).visibleFrame
             let top = visible.maxY - 6
             let f = NSRect(x: visible.midX - size.width / 2, y: top - size.height, width: size.width, height: size.height)
             window.setFrame(f, display: true)
