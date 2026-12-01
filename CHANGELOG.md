@@ -92,6 +92,12 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 - Only one island is visible: the in-page island hides when the DSH window loses focus, and the desktop helper hides when DSH is frontmost. Switching apps hands the island over instead of showing both.
 - The desktop helper expands into the same compact card as the in-page island (380 px, single column, five rows, "Open desk" footer) instead of a full-width panel; dragging is removed so it stays top-center.
 
+## 0.8.2 - 2026-12-01
+
+### Changed
+
+- The desktop helper card now follows the in-page island's exact card spec: 380 px, 12 px radius, 33 px header, 30 px rows with separators, 12.5 px titles, kind labels, and a 40 px footer with the same button. Esc also collapses it (the helper becomes key while open).
+
 ## Unreleased
 
 ### Fixed

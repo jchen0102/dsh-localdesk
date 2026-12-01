@@ -123,14 +123,24 @@ final class IslandView: NSView {
 
     let collapsedSize = NSSize(width: 282, height: 34)
     let cardWidth: CGFloat = 380
-    private let headerH: CGFloat = 34
-    private let rowH: CGFloat = 24
-    private let footerH: CGFloat = 34
+    private let headerH: CGFloat = 33
+    private let rowH: CGFloat = 30
+    private let footerH: CGFloat = 40
     private let maxRows = 5
 
     override var isFlipped: Bool { true }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 {
+            if expanded { collapse() }
+            return
+        }
+        super.keyDown(with: event)
+    }
 
     func expandedSize() -> CGSize {
         let count = max(1, min(rows.count, maxRows))
@@ -145,7 +155,7 @@ final class IslandView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let body = bounds.insetBy(dx: 1, dy: 1)
-        let path = NSBezierPath(roundedRect: body, xRadius: 15, yRadius: 15)
+        let path = NSBezierPath(roundedRect: body, xRadius: 12, yRadius: 12)
         NSColor.windowBackgroundColor.setFill()
         path.fill()
         NSColor.separatorColor.withAlphaComponent(0.7).setStroke()
@@ -188,10 +198,10 @@ final class IslandView: NSView {
     }
 
     private func drawExpanded(_ snap: Snapshot) {
-        drawText("我的工作台", NSRect(x: 14, y: 9, width: 220, height: 18), size: 13, weight: .semibold)
+        drawText("我的工作台", NSRect(x: 13, y: 9, width: 220, height: 18), size: 12.5, weight: .semibold)
         drawText(
             "\(snap.stats.items ?? rows.count)",
-            NSRect(x: bounds.width - 60, y: 10, width: 46, height: 16),
+            NSRect(x: bounds.width - 60, y: 10, width: 47, height: 16),
             size: 11,
             color: .secondaryLabelColor,
             align: .right
@@ -199,35 +209,49 @@ final class IslandView: NSView {
 
         for (index, item) in rows.enumerated() {
             let y = headerH + CGFloat(index) * rowH
+            NSColor.separatorColor.withAlphaComponent(0.55).setStroke()
+            let line = NSBezierPath()
+            line.move(to: NSPoint(x: 0, y: y))
+            line.line(to: NSPoint(x: bounds.width, y: y))
+            line.lineWidth = 1
+            line.stroke()
+
             statusColor(item.needsReview == true ? "waiting" : item.status).setFill()
-            NSBezierPath(ovalIn: NSRect(x: 14, y: y + 9, width: 6, height: 6)).fill()
-            drawText(item.title, NSRect(x: 27, y: y + 3, width: bounds.width - 120, height: 18), size: 12)
+            NSBezierPath(ovalIn: NSRect(x: 13, y: y + 12, width: 6, height: 6)).fill()
+            drawText(item.title, NSRect(x: 27, y: y + 7, width: bounds.width - 120, height: 18), size: 12.5)
             drawText(
                 kindLabel(item),
-                NSRect(x: bounds.width - 92, y: y + 4, width: 78, height: 16),
+                NSRect(x: bounds.width - 92, y: y + 8, width: 79, height: 16),
                 size: 10.5,
                 color: .secondaryLabelColor,
                 align: .right
             )
         }
         if rows.isEmpty {
-            drawText("暂无条目", NSRect(x: 14, y: headerH + 4, width: bounds.width - 28, height: 16), size: 11, color: .tertiaryLabelColor)
+            drawText("暂无条目", NSRect(x: 13, y: headerH + 8, width: bounds.width - 26, height: 16), size: 11, color: .tertiaryLabelColor)
         }
 
-        let footerY = bounds.height - 28
-        let button = NSRect(x: 12, y: footerY, width: 96, height: 22)
+        let footerTop = bounds.height - footerH
+        NSColor.separatorColor.withAlphaComponent(0.55).setStroke()
+        let footerLine = NSBezierPath()
+        footerLine.move(to: NSPoint(x: 0, y: footerTop))
+        footerLine.line(to: NSPoint(x: bounds.width, y: footerTop))
+        footerLine.lineWidth = 1
+        footerLine.stroke()
+
+        let button = NSRect(x: 13, y: footerTop + 9, width: 88, height: 22)
         let buttonPath = NSBezierPath(roundedRect: button, xRadius: 7, yRadius: 7)
         NSColor.controlBackgroundColor.setFill()
         buttonPath.fill()
         NSColor.separatorColor.setStroke()
         buttonPath.lineWidth = 1
         buttonPath.stroke()
-        drawText("打开工作台", NSRect(x: 12, y: footerY + 4, width: 96, height: 16), size: 11, align: .center)
+        drawText("打开工作台", NSRect(x: 13, y: footerTop + 13, width: 88, height: 16), size: 11.5, align: .center)
         drawText(
-            "点空白收起",
-            NSRect(x: bounds.width - 100, y: footerY + 4, width: 88, height: 16),
-            size: 10,
-            color: .tertiaryLabelColor,
+            "Esc 收起",
+            NSRect(x: bounds.width - 90, y: footerTop + 13, width: 77, height: 16),
+            size: 10.5,
+            color: .secondaryLabelColor,
             align: .right
         )
     }
@@ -245,14 +269,16 @@ final class IslandView: NSView {
 
         if !expanded {
             expanded = true
+            NSApp.activate(ignoringOtherApps: true)
+            window?.makeKey()
             onResize?(expandedSize())
             onExpand?()
             needsDisplay = true
             return
         }
 
-        let footerY = bounds.height - 28
-        if p.y >= footerY, p.x <= 112 {
+        let footerY = bounds.height - footerH
+        if p.y >= footerY, p.x <= 110 {
             openApp("DeepSeek Harness")
             collapse()
             return
@@ -308,6 +334,10 @@ final class IslandView: NSView {
     }
 }
 
+final class IslandWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var window: NSWindow!
     private var view: IslandView!
@@ -325,7 +355,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             width: size.width,
             height: size.height
         )
-        window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window = IslandWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.level = .floating
         window.isOpaque = false
         window.backgroundColor = .clear
