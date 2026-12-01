@@ -330,7 +330,7 @@ check('desktop snapshot written', snap.schema === 1 && typeof snap.at === 'numbe
 check('desktop snapshot carries stats', typeof snap.stats.running === 'number' && typeof snap.stats.executing === 'number' && typeof snap.stats.apps === 'number' && typeof snap.stats.changed === 'number')
 check('desktop snapshot carries review state', typeof snap.stats.review === 'number' && snap.items.every((item) => typeof item.needsReview === 'boolean'), JSON.stringify(snap.stats))
 
-check('all eight sources accounted for', state.stats.sourcesOk === 8 && state.stats.sourcesTotal === 8, JSON.stringify(state.stats))
+check('all nine sources accounted for', state.stats.sourcesOk === 9 && state.stats.sourcesTotal === 9, JSON.stringify(state.stats))
 const sessionItems = state.sections.find((section) => section.id === 'dsh:session')?.items ?? []
 check(
   'session item carries jump',

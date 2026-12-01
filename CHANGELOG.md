@@ -112,6 +112,13 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 - The external island is now a pill only. Clicking it writes an open-desk request and activates DSH; the in-page island picks the request up on its next poll and switches the desk panel to `localdesk`. There is no second card outside the window, so the two islands can never present two different designs.
 - The collapsed in-page island polls every four seconds so the hand-off is quick.
 
+## 0.10.0 - 2026-12-01
+
+### Added
+
+- Antigravity source: reads `~/.gemini/antigravity/conversation_summaries.db` read-only (sqlite3, fixed query) and lists the 24 most recent conversations with title, workspace, step count and status. `CASCADE_RUN_STATUS_RUNNING` maps to running; idle conversations stay idle and do not enter the review queue. Clicking a row opens Antigravity.
+- Antigravity is excluded from the shallow app-discovery source so it no longer appears twice.
+
 ## Unreleased
 
 ### Fixed

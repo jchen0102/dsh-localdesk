@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
     const NS = 'dsh-localdesk'
-    const VERSION = '0.9.0'
+    const VERSION = '0.10.0'
     const POLL_MS = 2500
 
     const EN = {
@@ -41,6 +41,7 @@ window.__ModuleLoader__.load({
       kindTeamTask: 'Team tasks',
       kindProcess: 'Local apps',
       kindCodex: 'Codex sessions',
+      kindAntigravity: 'Antigravity',
       kindMyFlicker: 'MyFlicker sessions',
       kindKim: 'Kim unread',
       kindDiscovered: 'Discovered apps',
@@ -51,6 +52,7 @@ window.__ModuleLoader__.load({
       sourceDsh: 'DSH',
       sourceProcess: 'Processes',
       sourceCodex: 'Codex',
+      sourceAntigravity: 'Antigravity',
       sourceDiscovered: 'Discovered',
       sourceKim: 'Kim',
       sourceKim: 'Kim',
@@ -134,6 +136,7 @@ window.__ModuleLoader__.load({
       kindTeamTask: '团队任务',
       kindProcess: '本机应用',
       kindCodex: 'Codex 会话',
+      kindAntigravity: 'Antigravity',
       kindMyFlicker: 'MyFlicker 会话',
       kindKim: 'Kim 未读',
       kindDiscovered: '自动发现的应用',
@@ -144,6 +147,7 @@ window.__ModuleLoader__.load({
       sourceDsh: 'DSH',
       sourceProcess: '进程',
       sourceCodex: 'Codex',
+      sourceAntigravity: 'Antigravity',
       sourceDiscovered: '自动发现',
       sourceKim: 'Kim',
       sourceMyFlicker: 'MyFlicker',
@@ -301,6 +305,7 @@ window.__ModuleLoader__.load({
     const SOURCE_KEYS = {
       dsh: 'sourceDsh',
       codex: 'sourceCodex',
+      antigravity: 'sourceAntigravity',
       kim: 'sourceKim',
       myflicker: 'sourceMyFlicker',
       wechat: 'sourceWechat',
@@ -319,6 +324,7 @@ window.__ModuleLoader__.load({
       goal: 'kindGoal',
       'team-task': 'kindTeamTask',
       codex: 'kindCodex',
+      antigravity: 'kindAntigravity',
       channel: 'kindChannel',
       file: 'kindFile',
       process: 'kindProcess',

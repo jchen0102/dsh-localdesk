@@ -26,7 +26,7 @@ export const name = 'dsh-localdesk'
 
 export const inject = ['webServer', 'connection', 'agents']
 
-const VERSION = '0.9.0'
+const VERSION = '0.10.0'
 const ROUTE = '/dsh-localdesk'
 const STATE_PATH = `${ROUTE}/state`
 const OPEN_PATH = `${ROUTE}/open`
@@ -47,6 +47,7 @@ const SECTION_ORDER = [
   ['dsh', 'goal'],
   ['dsh', 'team-task'],
   ['codex', 'codex'],
+  ['antigravity', 'antigravity'],
   ['myflicker', 'session'],
   ['kim', 'kim'],
   ['wechat', 'channel'],
@@ -64,6 +65,9 @@ const CODEX_ROOT = path.join(HOME, '.codex', 'sessions')
 const CHANNEL_ROOT = path.join(HOME, '.dsh', 'channel-wechat')
 const MYFLICKER_SESSIONS = path.join(HOME, '.myflicker', 'sessions')
 const MYCLI = path.join(HOME, '.local', 'bin', 'mycli')
+const ANTIGRAVITY_DB = path.join(HOME, '.gemini', 'antigravity', 'conversation_summaries.db')
+const ANTIGRAVITY_QUERY =
+  'select conversation_id, title, last_modified_time, status, agent_name, step_count, workspace_uris from conversation_summaries order by last_modified_time desc limit 24;'
 const KIM_CACHE_MS = 60_000
 const MYFLICKER_MAX = 24
 const MYFLICKER_ACTIVE_MS = 3 * 60 * 1000
@@ -73,11 +77,11 @@ const SNAPSHOT_DIR = path.join(APP_SUPPORT, 'dsh-localdesk')
 const SNAPSHOT_FILE = path.join(SNAPSHOT_DIR, 'status.json')
 const SETTINGS_FILE = path.join(SNAPSHOT_DIR, 'settings.json')
 const OPEN_REQUEST_FILE = path.join(SNAPSHOT_DIR, 'open-request')
-const SOURCE_IDS = ['dsh', 'codex', 'kim', 'myflicker', 'wechat', 'files', 'discovered', 'process']
+const SOURCE_IDS = ['dsh', 'codex', 'antigravity', 'kim', 'myflicker', 'wechat', 'files', 'discovered', 'process']
 const SNAPSHOT_ITEMS = 24
 const DISCOVERY_MAX = 6
 const DISCOVERY_WINDOW_MS = 6 * 60 * 60 * 1000
-const DISCOVERY_EXCLUDE = /^(@|com\.|org\.|cn\.|net\.|io\.|Google|Chrome|Chromium|Firefox|Safari|Slack|Discord|Code|Cursor|Claude|WeChat|Kim|MyFlicker|DeepSeek|CrashReporter|DiagnosticReports|dsh-localdesk|MobileSync|Adobe|Microsoft|Zoom|Spotify|Logitech|Alfred|iTerm2|Warp|Postman)/i
+const DISCOVERY_EXCLUDE = /^(@|com\.|org\.|cn\.|net\.|io\.|Antigravity|Google|Chrome|Chromium|Firefox|Safari|Slack|Discord|Code|Cursor|Claude|WeChat|Kim|MyFlicker|DeepSeek|CrashReporter|DiagnosticReports|dsh-localdesk|MobileSync|Adobe|Microsoft|Zoom|Spotify|Logitech|Alfred|iTerm2|Warp|Postman)/i
 const CODEX_FILES = 12
 const CODEX_TAIL_BYTES = 65536
 const CODEX_HEAD_BYTES = 262144
@@ -470,6 +474,56 @@ async function scanProcess(ctx, now, signal) {
     })
   }
   processCache = { at: now, items }
+  return items
+}
+
+/* --------------------------------------------------------- antigravity source */
+
+let antigravityCache = { at: 0, items: [] }
+
+async function scanAntigravity(ctx, now, signal) {
+  if (!fs.existsSync(ANTIGRAVITY_DB)) return []
+  if (now - antigravityCache.at < 10_000) return antigravityCache.items
+  let text = ''
+  try {
+    const result = await runAllowlisted(ctx, ['sqlite3', '-readonly', '-json', ANTIGRAVITY_DB, ANTIGRAVITY_QUERY], signal)
+    if (result.exitCode !== 0) return antigravityCache.items
+    text = result.text.trim()
+  } catch {
+    return antigravityCache.items
+  }
+
+  let rows = []
+  try {
+    rows = text ? JSON.parse(text) : []
+  } catch {
+    rows = []
+  }
+
+  const items = rows.map((row) => {
+    const status = String(row.status ?? '').includes('RUNNING') ? 'running' : 'idle'
+    const changedAt = Date.parse(String(row.last_modified_time ?? ''))
+    let workspace
+    try {
+      const uris = JSON.parse(String(row.workspace_uris ?? '[]'))
+      const first = Array.isArray(uris) ? String(uris[0] ?? '') : ''
+      workspace = baseName(decodeURIComponent(first.replace(/^file:\/\//, '')))
+    } catch {}
+    const id = String(row.conversation_id ?? '')
+    const title = String(row.title ?? '').trim() || `Antigravity ${shortId(id)}`
+    return {
+      kind: 'antigravity',
+      key: id,
+      title: clip(title, 90),
+      subtitle: workspace || 'Antigravity',
+      status,
+      statusText: status === 'running' ? 'Antigravity' : undefined,
+      meta: cleanMeta([`${Number(row.step_count) || 0} steps`]),
+      changedAt: Number.isFinite(changedAt) ? changedAt : undefined,
+      jump: { kind: 'app', app: 'Antigravity' },
+    }
+  })
+  antigravityCache = { at: now, items }
   return items
 }
 
@@ -954,6 +1008,19 @@ function sourceList(ctx) {
           ? { available: true, confidence: 'high', evidence: displayPath(CODEX_ROOT) }
           : { available: false, confidence: 'low', evidence: 'no ~/.codex/sessions' },
       scan: (now) => scanCodex(now),
+    },
+    {
+      id: 'antigravity',
+      kind: 'agent',
+      scope: 'process',
+      titleKey: 'sourceAntigravity',
+      depth: 'L1',
+      optional: true,
+      probe: () =>
+        fs.existsSync(ANTIGRAVITY_DB)
+          ? { available: true, confidence: 'medium', evidence: displayPath(ANTIGRAVITY_DB) }
+          : { available: false, confidence: 'low', evidence: 'no Antigravity summaries' },
+      scan: (now, signal) => scanAntigravity(ctx, now, signal),
     },
     {
       id: 'kim',
