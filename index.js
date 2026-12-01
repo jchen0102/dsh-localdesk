@@ -26,7 +26,7 @@ export const name = 'dsh-localdesk'
 
 export const inject = ['webServer', 'connection', 'agents']
 
-const VERSION = '0.11.0'
+const VERSION = '0.11.1'
 const ROUTE = '/dsh-localdesk'
 const STATE_PATH = `${ROUTE}/state`
 const OPEN_PATH = `${ROUTE}/open`
@@ -1156,7 +1156,9 @@ function saveReviewState() {
 
 function needsReview(item, now) {
   if (item.status !== 'done' && item.status !== 'failed') return false
-  if (typeof item.changedAt !== 'number') return true
+  // Without a completion timestamp there is no way to place it in the review
+  // window; showing it forever would be worse than not showing it.
+  if (typeof item.changedAt !== 'number') return false
   if (now - item.changedAt > REVIEW_WINDOW_MS) return false
   if (item.changedAt <= reviewState.baselineAt) return false
   const at = reviewState.items[item.id]

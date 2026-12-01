@@ -130,6 +130,12 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 
 - The generic Application Support discovery source. It could only prove that an app wrote a file, not that it had a task, and it duplicated dedicated sources. Chat sources (Kim, WeChat) stay enabled and opt-out through the existing switches.
 
+## 0.11.1 - 2026-12-01
+
+### Fixed
+
+- Done/failed items without a completion timestamp no longer stay in the review queue forever (team tasks and ended schedules hit this). The review window requires a timestamp.
+
 ## Unreleased
 
 ### Fixed
