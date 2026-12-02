@@ -26,7 +26,7 @@ export const name = 'dsh-localdesk'
 
 export const inject = ['webServer', 'connection', 'agents']
 
-const VERSION = '0.12.1'
+const VERSION = '0.12.2'
 const ROUTE = '/dsh-localdesk'
 const STATE_PATH = `${ROUTE}/state`
 const OPEN_PATH = `${ROUTE}/open`
@@ -523,18 +523,21 @@ async function scanAntigravity(ctx, now, signal) {
     rows = []
   }
 
-  const items = rows.map((row) => {
-    const status = String(row.status ?? '').includes('RUNNING') ? 'running' : 'idle'
-    const changedAt = Date.parse(String(row.last_modified_time ?? ''))
-    let workspace
-    try {
-      const uris = JSON.parse(String(row.workspace_uris ?? '[]'))
-      const first = Array.isArray(uris) ? String(uris[0] ?? '') : ''
-      workspace = baseName(decodeURIComponent(first.replace(/^file:\/\//, '')))
-    } catch {}
-    const id = String(row.conversation_id ?? '')
-    const title = String(row.title ?? '').trim() || `Antigravity ${shortId(id)}`
-    return {
+  const items = rows
+    .map((row) => {
+      const status = String(row.status ?? '').includes('RUNNING') ? 'running' : 'idle'
+      const rawTitle = String(row.title ?? '').trim()
+      if (!rawTitle && status !== 'running') return null
+      const changedAt = Date.parse(String(row.last_modified_time ?? ''))
+      let workspace
+      try {
+        const uris = JSON.parse(String(row.workspace_uris ?? '[]'))
+        const first = Array.isArray(uris) ? String(uris[0] ?? '') : ''
+        workspace = baseName(decodeURIComponent(first.replace(/^file:\/\//, '')))
+      } catch {}
+      const id = String(row.conversation_id ?? '')
+      const title = rawTitle || 'Antigravity 运行中'
+      return {
       kind: 'antigravity',
       key: id,
       title: clip(title, 90),
@@ -543,9 +546,10 @@ async function scanAntigravity(ctx, now, signal) {
       statusText: status === 'running' ? 'Antigravity' : undefined,
       meta: cleanMeta([`${Number(row.step_count) || 0} steps`]),
       changedAt: Number.isFinite(changedAt) ? changedAt : undefined,
-      jump: { kind: 'app', app: 'Antigravity' },
-    }
-  })
+        jump: { kind: 'app', app: 'Antigravity' },
+      }
+    })
+    .filter(Boolean)
   antigravityCache = { at: now, items }
   return items
 }

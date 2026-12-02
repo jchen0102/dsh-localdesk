@@ -160,6 +160,12 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 
 - The island card follows the same task grouping: it shows up to five owning tasks with an item count instead of raw job/command rows, and clicking a group opens its session or conversation.
 
+## 0.12.2 - 2026-12-02
+
+### Fixed
+
+- Antigravity conversations without a title are no longer listed as `Antigravity <id>` rows. Only titled conversations and a running untitled conversation are shown; 83 of the 86 local summaries had empty titles, which flooded the desk with opaque rows.
+
 ## Unreleased
 
 ### Fixed
