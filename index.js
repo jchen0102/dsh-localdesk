@@ -26,7 +26,7 @@ export const name = 'dsh-localdesk'
 
 export const inject = ['webServer', 'connection', 'agents']
 
-const VERSION = '0.12.2'
+const VERSION = '0.12.3'
 const ROUTE = '/dsh-localdesk'
 const STATE_PATH = `${ROUTE}/state`
 const OPEN_PATH = `${ROUTE}/open`
@@ -89,6 +89,7 @@ const SNAPSHOT_DIR = path.join(APP_SUPPORT, 'dsh-localdesk')
 const SNAPSHOT_FILE = path.join(SNAPSHOT_DIR, 'status.json')
 const SETTINGS_FILE = path.join(SNAPSHOT_DIR, 'settings.json')
 const OPEN_REQUEST_FILE = path.join(SNAPSHOT_DIR, 'open-request')
+const ANTIGRAVITY_COPY = path.join(SNAPSHOT_DIR, 'antigravity-summaries.db')
 const SOURCE_IDS = ['dsh', 'codex', 'antigravity', 'claude', 'kim', 'myflicker', 'wechat', 'files', 'process']
 const SNAPSHOT_ITEMS = 24
 const CODEX_FILES = 12
@@ -509,11 +510,24 @@ async function scanAntigravity(ctx, now, signal) {
   if (now - antigravityCache.at < 10_000) return antigravityCache.items
   let text = ''
   try {
-    const result = await runAllowlisted(ctx, ['sqlite3', '-readonly', '-json', ANTIGRAVITY_DB, ANTIGRAVITY_QUERY], signal)
+    // The live summaries DB is WAL-locked by Antigravity; read a copy instead.
+    fs.mkdirSync(SNAPSHOT_DIR, { recursive: true, mode: 0o700 })
+    fs.copyFileSync(ANTIGRAVITY_DB, ANTIGRAVITY_COPY)
+    fs.chmodSync(ANTIGRAVITY_COPY, 0o600)
+    try {
+      fs.copyFileSync(`${ANTIGRAVITY_DB}-wal`, `${ANTIGRAVITY_COPY}-wal`)
+    } catch {}
+    const result = await runAllowlisted(ctx, ['sqlite3', '-readonly', '-json', ANTIGRAVITY_COPY, ANTIGRAVITY_QUERY], signal)
     if (result.exitCode !== 0) return antigravityCache.items
     text = result.text.trim()
   } catch {
     return antigravityCache.items
+  } finally {
+    for (const file of [ANTIGRAVITY_COPY, `${ANTIGRAVITY_COPY}-wal`, `${ANTIGRAVITY_COPY}-shm`]) {
+      try {
+        fs.rmSync(file, { force: true })
+      } catch {}
+    }
   }
 
   let rows = []
