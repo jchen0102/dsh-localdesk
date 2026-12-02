@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
     const NS = 'dsh-localdesk'
-    const VERSION = '0.13.0'
+    const VERSION = '0.13.1'
     const POLL_MS = 2500
 
     const EN = {
@@ -35,6 +35,9 @@ window.__ModuleLoader__.load({
       statChanged: 'Changed 5m',
       statSources: 'Sources',
       kindSession: 'Sessions',
+      kindWorkspace: 'Workspace',
+      kindProject: 'Project',
+      kindMachine: 'This machine',
       kindJob: 'Background jobs',
       kindSchedule: 'Scheduled tasks',
       kindGoal: 'Goals',
@@ -137,6 +140,10 @@ window.__ModuleLoader__.load({
       statChanged: '5 分钟变动',
       statSources: '源',
       kindSession: '会话',
+      kindWorkspace: '项目',
+      kindProject: '项目',
+      kindMachine: '本机',
+      kindKim: 'Kim 未读',
       kindJob: '后台作业',
       kindSchedule: '定时任务',
       kindGoal: '目标',
@@ -146,7 +153,6 @@ window.__ModuleLoader__.load({
       kindAntigravity: 'Antigravity',
       kindClaude: 'Claude Code',
       kindMyFlicker: 'MyFlicker 会话',
-      kindKim: 'Kim 未读',
       kindChannel: '微信渠道',
       kindFile: '应用数据变动',
       kindItems: '条目',
@@ -342,7 +348,10 @@ window.__ModuleLoader__.load({
 
     const KIND_KEYS = {
       session: 'kindSession',
-      'myflicker:session': 'kindMyFlicker',
+      workspace: 'kindWorkspace',
+      project: 'kindProject',
+      machine: 'kindMachine',
+      kim: 'kindKim',
       job: 'kindJob',
       schedule: 'kindSchedule',
       goal: 'kindGoal',
@@ -377,7 +386,9 @@ window.__ModuleLoader__.load({
             ? 'statusScheduled'
             : status === 'waiting'
               ? 'statusWaiting'
-              : status === 'idle'
+              : status === 'changed'
+                ? 'statusChanged'
+                : status === 'idle'
                 ? 'statusIdle'
                 : status === 'done'
                   ? 'statusDone'
@@ -539,6 +550,11 @@ window.__ModuleLoader__.load({
             .catch(() => setNotice(t('openFailed')))
         }
 
+        const kindLabelFor = (item) => {
+          if (item.source === 'myflicker') return t('kindMyFlicker')
+          return t(KIND_KEYS[item.kind] ?? 'kindItems')
+        }
+
         const rowFor = (item, showKind) => {
           const clickable = Boolean(item.jump)
           const meta = [item.subtitle, ...(Array.isArray(item.meta) ? item.meta : [])]
@@ -570,7 +586,7 @@ window.__ModuleLoader__.load({
               h(
                 'span',
                 { className: 'md-titlerow' },
-                showKind ? h('span', { className: 'md-kindchip' }, t(KIND_KEYS[item.kind] ?? 'kindItems')) : null,
+                showKind ? h('span', { className: 'md-kindchip' }, kindLabelFor(item)) : null,
                 h('span', { className: 'md-title' }, String(item.title ?? '')),
                 item.needsReview ? h('span', { className: 'md-reviewflag' }, t('review')) : null,
                 Array.isArray(item.tags) && item.tags.length > 0

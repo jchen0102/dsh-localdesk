@@ -179,6 +179,15 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 - MyFlicker sessions now use the first real user message as their title (system reminders stripped) and group under their workspace. Only sessions from the last seven days are considered, and each workspace keeps at most eight idle sessions.
 - Codex and Claude Code sessions group under their project (`cwd`) instead of appearing as separate top-level tasks.
 
+## 0.13.1 - 2026-12-02
+
+### Fixed
+
+- Antigravity rows can open the app again: `Antigravity` is now in the fixed app allowlist (it is not process-scanned).
+- `changed` rows show "有变动" instead of "未知"; the status label had no `changed` branch.
+- Group headers and row kind chips no longer fall back to "条目": `workspace`, `project`, `machine` and `kim` have labels, and MyFlicker rows say "MyFlicker" instead of "会话".
+- The desktop snapshot uses `item.id`; it no longer writes `source:kind:undefined` ids.
+
 ## Unreleased
 
 ### Fixed

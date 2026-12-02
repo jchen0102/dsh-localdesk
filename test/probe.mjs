@@ -335,6 +335,7 @@ const snap = JSON.parse(fs.readFileSync(snapFile, 'utf8'))
 check('desktop snapshot written', snap.schema === 1 && typeof snap.at === 'number' && snap.items.length > 0, JSON.stringify({ schema: snap.schema, items: snap.items?.length }))
 check('desktop snapshot carries stats', typeof snap.stats.running === 'number' && typeof snap.stats.executing === 'number' && typeof snap.stats.apps === 'number' && typeof snap.stats.changed === 'number')
 check('desktop snapshot carries review state', typeof snap.stats.review === 'number' && snap.items.every((item) => typeof item.needsReview === 'boolean'), JSON.stringify(snap.stats))
+check('desktop snapshot ids are complete', snap.items.every((item) => typeof item.id === 'string' && !item.id.includes('undefined')), JSON.stringify(snap.items.slice(0, 2).map((item) => item.id)))
 
 check('all nine sources accounted for', state.stats.sourcesOk === 9 && state.stats.sourcesTotal === 9, JSON.stringify(state.stats))
 const sessionItems = state.sections.find((section) => section.id === 'dsh:session')?.items ?? []
@@ -407,6 +408,8 @@ const appOk = await call(openRoute, makeReq('/dsh-localdesk/open', 'POST', JSON.
 check('allowlisted app opens', appOk.statusCode === 200, appOk.body)
 check('open argv uses app name', host.subprocess.spawned.some((argv) => argv.includes('-a') && argv.includes('Kim')), JSON.stringify(host.subprocess.spawned.at(-1)))
 const flickerOpen = await call(openRoute, makeReq('/dsh-localdesk/open', 'POST', JSON.stringify({ kind: 'app', app: 'MyFlicker' })))
+const antigravityOpen = await call(openRoute, makeReq('/dsh-localdesk/open', 'POST', JSON.stringify({ kind: 'app', app: 'Antigravity' })))
+check('Antigravity app is open-allowlisted', antigravityOpen.statusCode === 200, antigravityOpen.body)
 check('myflicker opens through the allowlist', flickerOpen.statusCode === 200 && host.subprocess.spawned.some((argv) => argv.includes('-a') && argv.includes('MyFlicker')), flickerOpen.body)
 fs.writeFileSync(path.join(HOME, 'Library', 'Application Support', 'dsh-localdesk', 'open-request'), 'x', { mode: 0o600 })
 const requestState = JSON.parse((await call(route, makeReq('/dsh-localdesk/state'))).body)
@@ -628,7 +631,7 @@ check(
 )
 check('stats localized', rendered.includes('待 review') && rendered.includes('执行中') && rendered.includes('源'))
 check('row content rendered', rendered.some((line) => line.includes('pnpm -r test')))
-check('grouped view renders the machine group', rendered.includes('本机'))
+check('grouped view renders project and machine labels', rendered.includes('项目') && rendered.includes('本机'))
 check('open failure notice absent initially', !rendered.includes('打不开目标'))
 
 const clickable = collect(render(state), (node) => node.props?.role === 'button')

@@ -26,7 +26,7 @@ export const name = 'dsh-localdesk'
 
 export const inject = ['webServer', 'connection', 'agents']
 
-const VERSION = '0.13.0'
+const VERSION = '0.13.1'
 const ROUTE = '/dsh-localdesk'
 const STATE_PATH = `${ROUTE}/state`
 const OPEN_PATH = `${ROUTE}/open`
@@ -111,6 +111,7 @@ const PROCESS_TARGETS = [
   { name: 'Kim', pattern: 'Kim.app', bundle: 'Kim' },
   { name: 'WeChat', pattern: 'WeChat.app', bundle: 'WeChat' },
   { name: 'MyFlicker', pattern: 'MyFlicker.app', bundle: 'MyFlicker', scan: false },
+  { name: 'Antigravity', pattern: 'Antigravity.app', bundle: 'Antigravity', scan: false },
 ]
 
 /** jobId → JobView, folded from the registry's own cross-owner events. */
@@ -1264,7 +1265,7 @@ function writeSnapshot(state) {
     for (const section of state.sections) {
       for (const item of section.items) {
         items.push({
-          id: `${item.source}:${item.kind}:${item.key}`,
+          id: item.id,
           title: item.title,
           kind: item.kind,
           source: item.source,
