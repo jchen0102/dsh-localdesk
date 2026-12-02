@@ -18,7 +18,7 @@ The desk is grouped by **task**, not by source: a Session is the group, and its 
 | Codex | `~/.codex/sessions/**/rollout-*.jsonl` (head + tail) | first user message as title, project, events, CLI version, provider |
 | Antigravity | `~/.gemini/antigravity/conversation_summaries.db` (read-only) | title, workspace, steps, `RUNNING`/`IDLE` |
 | Claude Code | `~/.claude/projects/**/*.jsonl` (head) | first user message as title, project, recent-write activity |
-| MyFlicker | `~/.myflicker/sessions` | workspace, Claude session, last write; click to open the app |
+| MyFlicker | `~/.myflicker/sessions` | first user message per session, grouped by workspace; last write; click to open the app |
 | Kim | `mycli kim sessions` (metadata only) | unread conversations, unread count, last activity |
 | WeChat channel | DSH's own `~/.dsh/channel-wechat/peer-sessions.json` | peer, linked Session; click to open |
 | App data | mtimes under `.claude`, `.cursor` | which app data changed, when, which child moved |

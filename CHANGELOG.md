@@ -172,6 +172,13 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 
 - Antigravity's live summaries DB is WAL-locked, so direct sqlite3 reads started failing. The Host now copies the DB (mode 0600), queries the copy, and deletes it immediately.
 
+## 0.13.0 - 2026-12-02
+
+### Changed
+
+- MyFlicker sessions now use the first real user message as their title (system reminders stripped) and group under their workspace. Only sessions from the last seven days are considered, and each workspace keeps at most eight idle sessions.
+- Codex and Claude Code sessions group under their project (`cwd`) instead of appearing as separate top-level tasks.
+
 ## Unreleased
 
 ### Fixed

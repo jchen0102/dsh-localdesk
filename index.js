@@ -26,7 +26,7 @@ export const name = 'dsh-localdesk'
 
 export const inject = ['webServer', 'connection', 'agents']
 
-const VERSION = '0.12.3'
+const VERSION = '0.13.0'
 const ROUTE = '/dsh-localdesk'
 const STATE_PATH = `${ROUTE}/state`
 const OPEN_PATH = `${ROUTE}/open`
@@ -82,6 +82,8 @@ const ANTIGRAVITY_QUERY =
   'select conversation_id, title, last_modified_time, status, agent_name, step_count, workspace_uris from conversation_summaries order by last_modified_time desc limit 24;'
 const KIM_CACHE_MS = 60_000
 const MYFLICKER_MAX = 24
+const MYFLICKER_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
+const MYFLICKER_IDLE_CAP = 8
 const MYFLICKER_ACTIVE_MS = 3 * 60 * 1000
 const MYFLICKER_CHANGED_MS = 10 * 60 * 1000
 const APP_SUPPORT = path.join(HOME, 'Library', 'Application Support')
@@ -670,6 +672,42 @@ async function refreshKim(ctx, signal) {
 /* ------------------------------------------------------------ myflicker source */
 
 let myflickerCache = { at: 0, running: false }
+let myflickerTitleCache = new Map()
+
+/** First real user message from the session cache; system reminders stripped. */
+function myflickerTitle(root, newest) {
+  const cached = myflickerTitleCache.get(root)
+  if (cached && cached.newest === newest) return cached.title
+  let title
+  const head = readHead(path.join(root, 'message', 'cache.jsonl'), 256 * 1024)
+  for (const line of head.split('\n')) {
+    let record
+    try {
+      record = JSON.parse(line)
+    } catch {
+      continue
+    }
+    if (record.role !== 'user') continue
+    const content = record.content
+    const text = Array.isArray(content)
+      ? content.find((block) => typeof block?.text === 'string')?.text
+      : typeof content === 'string'
+        ? content
+        : undefined
+    if (!text) continue
+    const cleaned = text
+      .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (cleaned) {
+      title = clip(cleaned, 80)
+      break
+    }
+  }
+  if (myflickerTitleCache.size > 200) myflickerTitleCache.clear()
+  myflickerTitleCache.set(root, { newest, title })
+  return title
+}
 
 function readHead(file, length) {
   try {
@@ -720,7 +758,7 @@ async function scanMyFlicker(ctx, now, signal) {
     return []
   }
 
-  const rows = []
+  let rows = []
   for (const id of names) {
     const root = path.join(MYFLICKER_SESSIONS, id)
     let newest = 0
@@ -746,18 +784,27 @@ async function scanMyFlicker(ctx, now, signal) {
     rows.push({ id, root, newest })
   }
   rows.sort((a, b) => b.newest - a.newest)
+  rows = rows.filter((row) => now - row.newest < MYFLICKER_WINDOW_MS)
 
   const running = await myflickerRunning(ctx, signal)
   const items = []
+  const idlePerWorkspace = new Map()
   for (const row of rows.slice(0, MYFLICKER_MAX)) {
     const age = now - row.newest
     const cwd = myflickerCwd(row.root)
+    const workspace = cwd || row.id
+    const status = running && age < MYFLICKER_ACTIVE_MS ? 'running' : age < MYFLICKER_CHANGED_MS ? 'changed' : 'idle'
+    if (status === 'idle') {
+      const seen = idlePerWorkspace.get(workspace) ?? 0
+      if (seen >= MYFLICKER_IDLE_CAP) continue
+      idlePerWorkspace.set(workspace, seen + 1)
+    }
     items.push({
       kind: 'session',
       key: row.id,
-      title: `${baseName(cwd) || `MyFlicker ${shortId(row.id)}`} · ${dayClock(row.newest || now)}`,
+      title: myflickerTitle(row.root, row.newest) || `${baseName(cwd) || `MyFlicker ${shortId(row.id)}`} · ${dayClock(row.newest || now)}`,
       subtitle: cwd,
-      status: running && age < MYFLICKER_ACTIVE_MS ? 'running' : age < MYFLICKER_CHANGED_MS ? 'changed' : 'idle',
+      status,
       meta: cleanMeta(['Claude']),
       changedAt: row.newest || undefined,
       jump: { kind: 'app', app: 'MyFlicker' },
@@ -1379,6 +1426,16 @@ async function readState(ctx) {
       item.ownerId = owner ? owner.id : `dsh:session:${sessionId}`
       item.ownerTitle = owner ? owner.title : item.subtitle || 'DSH 会话'
       item.ownerKind = 'session'
+    } else if (item.source === 'myflicker') {
+      const cwd = item.subtitle
+      item.ownerId = cwd ? `myflicker:workspace:${cwd}` : item.id
+      item.ownerTitle = cwd ? baseName(cwd) : 'MyFlicker'
+      item.ownerKind = 'workspace'
+    } else if (item.source === 'codex' || item.source === 'claude') {
+      const cwd = item.subtitle
+      item.ownerId = cwd ? `${item.source}:project:${cwd}` : item.id
+      item.ownerTitle = cwd ? baseName(cwd) : item.source === 'codex' ? 'Codex' : 'Claude Code'
+      item.ownerKind = 'project'
     } else if (item.source === 'files' || item.source === 'process') {
       item.ownerId = 'machine'
       item.ownerTitle = '本机'
