@@ -324,12 +324,12 @@ check(
   ['dsh:session', 'dsh:job', 'dsh:schedule', 'dsh:goal', 'dsh:team-task', 'codex:codex', 'claude:claude', 'myflicker:session', 'wechat:channel', 'files:file', 'process:process'].every((id) => sectionIds.includes(id)),
   sectionIds.join(','),
 )
-check('stats items counted', state.stats.items === 17, JSON.stringify(state.stats))
+check('stats items counted', state.stats.items === 16, JSON.stringify(state.stats))
 check('stats running counted', state.stats.running === 8, JSON.stringify(state.stats))
 check('stats executing excludes app processes', state.stats.executing === 6, JSON.stringify(state.stats))
 check('stats apps counted separately', state.stats.apps === 2, JSON.stringify(state.stats))
 check('stats waiting counted', state.stats.waiting === 1, JSON.stringify(state.stats))
-check('changed rows counted', state.stats.changed === 3, JSON.stringify(state.stats))
+check('changed rows counted', state.stats.changed === 2, JSON.stringify(state.stats))
 const snapFile = path.join(HOME, 'Library', 'Application Support', 'dsh-localdesk', 'status.json')
 const snap = JSON.parse(fs.readFileSync(snapFile, 'utf8'))
 check('desktop snapshot written', snap.schema === 1 && typeof snap.at === 'number' && snap.items.length > 0, JSON.stringify({ schema: snap.schema, items: snap.items?.length }))
@@ -387,7 +387,7 @@ const channelItems = state.sections.find((section) => section.id === 'wechat:cha
 check('wechat peer listed', channelItems[0]?.title === 'peer1', JSON.stringify(channelItems[0]))
 check('wechat peer links session', channelItems[0]?.jump?.kind === 'dsh-session' && channelItems[0].jump.sessionId === 'sess-alpha-0001', JSON.stringify(channelItems[0]?.jump))
 const fileItems = state.sections.find((section) => section.id === 'files:file')?.items ?? []
-check('file targets found', fileItems.length === 2, JSON.stringify(fileItems.map((item) => item.title)))
+check('file targets found', fileItems.length === 1, JSON.stringify(fileItems.map((item) => item.title)))
 check('file targets report changed', fileItems.every((item) => item.status === 'changed'), JSON.stringify(fileItems.map((item) => item.status)))
 check('file targets are not clickable', fileItems.every((item) => item.jump === undefined))
 

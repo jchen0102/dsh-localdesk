@@ -116,10 +116,10 @@ final class IslandView: NSView {
         path.stroke()
 
         guard let snap = snapshot else { return }
-        let dot = NSRect(x: 15, y: bounds.midY - 3.5, width: 7, height: 7)
-        statusColor((snap.stats.executing ?? 0) > 0 ? "running" : (snap.stats.waiting ?? 0) > 0 ? "waiting" : "idle").setFill()
-        NSBezierPath(ovalIn: dot).fill()
+        drawCollapsed(snap)
+    }
 
+    private func collapsedText(_ snap: Snapshot) -> NSAttributedString {
         let text = NSMutableAttributedString()
         func part(_ value: String, _ color: NSColor, _ weight: NSFont.Weight = .regular) {
             text.append(NSAttributedString(string: value, attributes: [
@@ -142,6 +142,22 @@ final class IslandView: NSView {
                 part(metric.0, .secondaryLabelColor)
             }
         }
+        return text
+    }
+
+    func preferredWidth() -> CGFloat {
+        guard let snapshot else { return 282 }
+        return min(360, max(196, ceil(collapsedText(snapshot).size().width + 45)))
+    }
+
+    private func drawCollapsed(_ snap: Snapshot) {
+        let dot = NSRect(x: 15, y: bounds.midY - 3.5, width: 7, height: 7)
+        let review = (snap.stats.review ?? 0) > 0
+        let executing = (snap.stats.executing ?? 0) > 0
+        statusColor(review ? "waiting" : executing ? "running" : "idle").setFill()
+        NSBezierPath(ovalIn: dot).fill()
+
+        let text = collapsedText(snap)
         let height = text.size().height
         text.draw(at: NSPoint(x: 30, y: (bounds.height - height) / 2))
     }
@@ -249,7 +265,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         view.snapshot = snap
+        resizeWindow(to: view.preferredWidth())
         showWindow()
+    }
+
+    private func resizeWindow(to width: CGFloat) {
+        guard let window else { return }
+        if abs(window.frame.width - width) < 0.5 { return }
+        let visible = (NSScreen.screens.first ?? NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+        var frame = window.frame
+        frame.size.width = width
+        frame.origin.x = visible.midX - width / 2
+        window.setFrame(frame, display: true)
+        view.frame = NSRect(origin: .zero, size: frame.size)
     }
 
     private func hideWindow() {

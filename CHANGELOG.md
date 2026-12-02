@@ -2,6 +2,20 @@
 
 All notable changes to this package. Format follows [Keep a Changelog](https://keepachangelog.com/), versions follow SemVer.
 
+## 0.14.0 - 2026-12-02
+
+### Changed
+
+- DSH Session groups use DSH's own short title (`sessionTitle.get`) first, then the goal objective, then `cwd · time`.
+- MyFlicker groups by workspace and titles each Session with its first real user message; only the last seven days are considered and each workspace keeps at most eight idle Sessions. Codex and Claude Code group by project.
+- `readState` coalesces concurrent callers (single-flight), so the 3-second snapshot, the open desk and the island share one scan.
+- The external pill width adapts to its metrics and turns amber when anything needs review; the in-page island refreshes immediately when the window regains focus.
+- The files source skips `~/.claude` while the Claude Code adapter is present.
+
+### Fixed
+
+- Four confirmed bugs: Antigravity app open, the missing `changed` label, group/row kind labels, and `undefined` snapshot ids.
+
 ## 0.4.1 - 2026-11-23
 
 ### Added

@@ -26,7 +26,7 @@ export const name = 'dsh-localdesk'
 
 export const inject = ['webServer', 'connection', 'agents']
 
-const VERSION = '0.13.1'
+const VERSION = '0.14.0'
 const ROUTE = '/dsh-localdesk'
 const STATE_PATH = `${ROUTE}/state`
 const OPEN_PATH = `${ROUTE}/open`
@@ -194,11 +194,18 @@ function readSession(ctx, agent) {
     } catch {}
   }
 
+  let sessionTitle
+  try {
+    const snapshot = ctx.get('sessionTitle')?.get?.(session)
+    if (snapshot && typeof snapshot.title === 'string' && snapshot.title.trim()) sessionTitle = snapshot.title.trim()
+  } catch {}
+
   const header = session.header ?? {}
   const working = Boolean(boundary && boundary.openTurnStartSeq !== null)
   return {
     sessionId: key,
     label: baseName(header.cwd) ?? shortId(key),
+    title: sessionTitle,
     cwd: typeof header.cwd === 'string' ? header.cwd : undefined,
     origin: header.origin === 'subagent' ? 'subagent' : 'session',
     parentSessionId: header.parentSession ? String(header.parentSession) : undefined,
@@ -425,6 +432,7 @@ async function scanDsh(ctx, now) {
       kind: 'session',
       key: session.sessionId,
       title:
+        session.title ||
         objectiveBySession.get(session.sessionId) ||
         `${session.label} · ${dayClock(session.createdAt ?? session.lastEventAt ?? now)}`,
       subtitle: session.cwd,
@@ -1027,6 +1035,8 @@ function scanFiles(now) {
   const items = []
   for (const target of FILE_TARGETS) {
     if (!fs.existsSync(target.root)) continue
+    // The Claude Code source owns ~/.claude once its projects directory exists.
+    if (target.id === 'claude' && fs.existsSync(CLAUDE_ROOT)) continue
     let newest = { at: 0, name: '' }
     for (const child of target.children) {
       const dir = path.join(target.root, child)
@@ -1321,7 +1331,17 @@ function withTimeout(promise, ms, label) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
 }
 
+let stateFlight
+
 async function readState(ctx) {
+  if (stateFlight) return stateFlight
+  stateFlight = readStateInner(ctx).finally(() => {
+    stateFlight = null
+  })
+  return stateFlight
+}
+
+async function readStateInner(ctx) {
   const started = Date.now()
   const now = started
   const deadline = started + TOTAL_BUDGET_MS

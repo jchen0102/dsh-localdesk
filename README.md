@@ -4,24 +4,24 @@ A local task radar for DSH and other coding harnesses: what is executing, what i
 
 ![My desk: header, summary and the island](assets/hero.png)
 
-The desk is grouped by **task**, not by source: a Session is the group, and its jobs, goals, team tasks and schedules are rows under it. Harness conversations are their own group; files and processes fall into "This machine".
+The desk is grouped by **task**, not by source: a DSH Session is the group and uses its own short title, and its jobs, goals, team tasks and schedules are rows under it. MyFlicker sessions group by workspace, Codex and Claude Code by project; files and processes fall into "This machine".
 
 ## What it shows
 
 | Section | Source | Per row |
 | --- | --- | --- |
-| DSH sessions | live Agents + each Session's own log | goal/objective or `cwd · time`, model, turn, last activity; click to open |
-| Background jobs | `jobs` registry events (all owners) | command, owner Session, progress, output size |
+| DSH sessions | live Agents + each Session's own log | DSH's own short title, else goal/objective, else `cwd · time`; model, turn, last activity; click to open |
+| Background jobs | `jobs` registry events (all owners) | action extracted from the command (for a shell loop, the last tool invocation), owner Session, progress, output size |
 | Scheduled tasks | `schedule.catalog()` | title, timing, next run, target Session |
 | Goals | `goals.get(agent)` | objective, phase, rounds |
 | Team tasks | `agentTeams.listTasks(agent)` | subject, status, owner, blocked |
 | Codex | `~/.codex/sessions/**/rollout-*.jsonl` (head + tail) | first user message as title, project, events, CLI version, provider |
-| Antigravity | `~/.gemini/antigravity/conversation_summaries.db` (read-only) | title, workspace, steps, `RUNNING`/`IDLE` |
+| Antigravity | `~/.gemini/antigravity/conversation_summaries.db` (read from a temporary immutable copy) | titled conversations only; untitled idle runs hidden, steps, `RUNNING`/`IDLE` |
 | Claude Code | `~/.claude/projects/**/*.jsonl` (head) | first user message as title, project, recent-write activity |
 | MyFlicker | `~/.myflicker/sessions` | first user message per session, grouped by workspace; last write; click to open the app |
 | Kim | `mycli kim sessions` (metadata only) | unread conversations, unread count, last activity |
 | WeChat channel | DSH's own `~/.dsh/channel-wechat/peer-sessions.json` | peer, linked Session; click to open |
-| App data | mtimes under `.claude`, `.cursor` | which app data changed, when, which child moved |
+| App data | mtimes under `.cursor` (and `.claude` only when the Claude adapter is absent) | which app data changed, when, which child moved |
 | Local apps | allowlisted `pgrep` | app name, matching processes; click to bring it forward |
 
 The generic Application Support discovery source was removed in 0.11.0: it could only prove that an app wrote a file, not that it had a task. Harness coverage is explicit instead — the Sources panel lists DSH, Codex, Antigravity, Claude Code, MyFlicker and Cursor with **detected / adapted / enabled** state.
@@ -36,7 +36,7 @@ The generic Application Support discovery source was removed in 0.11.0: it could
 
 The in-window island hides when the DSH window loses focus; the external helper hides when DSH is frontmost, so only one is visible at a time.
 
-The helper is a counts-only pill. Clicking it writes an open-desk request and activates DSH; the in-page island picks the request up on its next poll and switches the desk panel to `localdesk`.
+The helper is a counts-only pill whose width follows its metrics; it turns amber when anything needs review. Clicking it writes an open-desk request and activates DSH; the in-page island refreshes immediately on window focus and switches the desk panel to `localdesk`.
 
 ```bash
 bash helper/install.sh     # builds the Swift helper and loads a LaunchAgent

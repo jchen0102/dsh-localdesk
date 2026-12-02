@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
     const NS = 'dsh-localdesk'
-    const VERSION = '0.13.1'
+    const VERSION = '0.14.0'
     const POLL_MS = 2500
 
     const EN = {
@@ -497,7 +497,10 @@ window.__ModuleLoader__.load({
             typeof window.addEventListener === 'function'
           ) {
             const root = document.documentElement
-            onFocus = () => root.classList.remove('dsh-desk-blurred')
+            onFocus = () => {
+              root.classList.remove('dsh-desk-blurred')
+              refreshRef.current?.()
+            }
             onBlur = () => root.classList.add('dsh-desk-blurred')
             if (typeof document.hasFocus === 'function' && !document.hasFocus()) root.classList.add('dsh-desk-blurred')
             window.addEventListener('focus', onFocus)
@@ -971,7 +974,10 @@ window.__ModuleLoader__.load({
             typeof window.addEventListener === 'function'
           ) {
             const root = document.documentElement
-            onFocus = () => root.classList.remove('dsh-desk-blurred')
+            onFocus = () => {
+              root.classList.remove('dsh-desk-blurred')
+              refreshRef.current?.()
+            }
             onBlur = () => root.classList.add('dsh-desk-blurred')
             if (typeof document.hasFocus === 'function' && !document.hasFocus()) root.classList.add('dsh-desk-blurred')
             window.addEventListener('focus', onFocus)
@@ -985,6 +991,7 @@ window.__ModuleLoader__.load({
         }, [])
         const [expanded, setExpanded] = React.useState(false)
         const [hovered, setHovered] = React.useState(false)
+        const refreshRef = React.useRef(null)
         const hoverTimer = React.useRef(null)
         const clearHoverTimer = () => {
           if (hoverTimer.current) {
@@ -993,7 +1000,8 @@ window.__ModuleLoader__.load({
           }
         }
         React.useEffect(() => clearHoverTimer, [])
-        const [state] = useDesk(expanded ? POLL_MS : 4000)
+        const [state, refresh] = useDesk(expanded ? POLL_MS : 4000)
+        refreshRef.current = refresh
         const rootRef = React.useRef(null)
         const lastOpenRequest = React.useRef(0)
         const t = locale.bind(NS)
