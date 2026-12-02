@@ -166,6 +166,12 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 
 - Antigravity conversations without a title are no longer listed as `Antigravity <id>` rows. Only titled conversations and a running untitled conversation are shown; 83 of the 86 local summaries had empty titles, which flooded the desk with opaque rows.
 
+## 0.12.3 - 2026-12-02
+
+### Fixed
+
+- Antigravity's live summaries DB is WAL-locked, so direct sqlite3 reads started failing. The Host now copies the DB (mode 0600), queries the copy, and deletes it immediately.
+
 ## Unreleased
 
 ### Fixed
