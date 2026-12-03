@@ -165,6 +165,41 @@ const jobsService = {
         startedAt: now - 45000,
         output: { total: 8192, earliest: 0 },
       },
+      {
+        id: 'bash-job-2',
+        kind: 'bash',
+        label: 'pnpm build',
+        owner: 'sess-alpha-0001',
+        status: 'failed',
+        progress: '',
+        startedAt: now - 7200000,
+        finishedAt: now - 3600000,
+        exitCode: 1,
+        output: { total: 512, earliest: 0 },
+      },
+      {
+        id: 'bash-job-3',
+        kind: 'bash',
+        label: 'pnpm lint',
+        owner: 'sess-alpha-0001',
+        status: 'failed',
+        progress: '',
+        startedAt: now - 4 * 3600000,
+        finishedAt: now - 3 * 3600000,
+        exitCode: 1,
+        output: { total: 100, earliest: 0 },
+      },
+      {
+        id: 'bash-job-4',
+        kind: 'bash',
+        label: 'pnpm lint',
+        owner: 'sess-alpha-0001',
+        status: 'done',
+        progress: '',
+        startedAt: now - 2 * 3600000,
+        finishedAt: now - 3600000,
+        output: { total: 100, earliest: 0 },
+      },
     ]
   },
 }
@@ -301,7 +336,7 @@ async function call(route, request) {
 
 /* --------------------------------------------------------------- host checks */
 
-const { apply: applyHost } = await import(pathToFileURL(ROOT + 'index.js').href)
+const { apply: applyHost, jobTitle, reconcileCompletions, loadCompletionsFile, completionWithinWindow } = await import(pathToFileURL(ROOT + 'index.js').href)
 const host = makeHostContext()
 applyHost(host.ctx)
 const route = host.routes.find((item) => item.path === '/dsh-localdesk')
@@ -326,7 +361,7 @@ check(
   ['dsh:session', 'dsh:job', 'dsh:schedule', 'dsh:goal', 'dsh:team-task', 'codex:codex', 'claude:claude', 'myflicker:session', 'wechat:channel', 'files:file', 'process:process'].every((id) => sectionIds.includes(id)),
   sectionIds.join(','),
 )
-check('stats items counted', state.stats.items === 16, JSON.stringify(state.stats))
+check('stats items counted', state.stats.items === 19, JSON.stringify(state.stats))
 check('stats running counted', state.stats.running === 8, JSON.stringify(state.stats))
 check('stats executing excludes app processes', state.stats.executing === 6, JSON.stringify(state.stats))
 check('stats apps counted separately', state.stats.apps === 2, JSON.stringify(state.stats))
@@ -337,6 +372,7 @@ const snap = JSON.parse(fs.readFileSync(snapFile, 'utf8'))
 check('desktop snapshot written', snap.schema === 1 && typeof snap.at === 'number' && snap.items.length > 0, JSON.stringify({ schema: snap.schema, items: snap.items?.length }))
 check('desktop snapshot carries stats', typeof snap.stats.running === 'number' && typeof snap.stats.executing === 'number' && typeof snap.stats.apps === 'number' && typeof snap.stats.changed === 'number')
 check('desktop snapshot carries review state', typeof snap.stats.review === 'number' && snap.items.every((item) => typeof item.needsReview === 'boolean'), JSON.stringify(snap.stats))
+check('failed jobs carry the failure review rank', snap.items.filter((item) => item.needsReview).every((item) => item.kind === 'job' ? item.reviewRank === 1 : true), JSON.stringify(snap.items.filter((item) => item.needsReview)))
 check('desktop snapshot ids are complete', snap.items.every((item) => typeof item.id === 'string' && !item.id.includes('undefined')), JSON.stringify(snap.items.slice(0, 2).map((item) => item.id)))
 
 check('all nine sources accounted for', state.stats.sourcesOk === 9 && state.stats.sourcesTotal === 9, JSON.stringify(state.stats))
@@ -350,7 +386,7 @@ check(
   'subagent tagged',
   (sessionItems.find((item) => item.id.includes('sess-child-0002'))?.tags ?? []).includes('subagent'),
 )
-const jobItem = state.sections.find((section) => section.id === 'dsh:job')?.items?.[0]
+const jobItem = state.sections.find((section) => section.id === 'dsh:job')?.items?.find((item) => item.status === 'running')
 check('running job omits statusText', jobItem?.statusText === undefined, JSON.stringify(jobItem))
 const processItems = state.sections.find((section) => section.id === 'process:process')?.items ?? []
 check('process item for allowlisted app', processItems.some((item) => item.title === 'DeepSeek Harness'), JSON.stringify(processItems.map((i) => i.title)))
@@ -377,10 +413,16 @@ check(
   JSON.stringify(codexItems.find((item) => String(item.title ?? '').startsWith('stale-proj'))),
 )
 check(
-  'old completed task is reported as done',
-  codexItems.find((item) => String(item.title ?? '').startsWith('done-proj'))?.status === 'done',
+  'old Codex task stays idle (no 24h auto-done)',
+  codexItems.find((item) => String(item.title ?? '').startsWith('done-proj'))?.status === 'idle' &&
+    !codexItems.find((item) => String(item.title ?? '').startsWith('done-proj'))?.needsReview,
   JSON.stringify(codexItems.find((item) => String(item.title ?? '').startsWith('done-proj'))),
 )
+const jobItems = state.sections.find((section) => section.id === 'dsh:job')?.items ?? []
+check('running job is not reviewable', jobItems.find((item) => item.title === 'pnpm -r test')?.needsReview === false, JSON.stringify(jobItems))
+check('failed job is reviewable', jobItems.find((item) => item.title === 'pnpm build')?.needsReview === true, JSON.stringify(jobItems))
+check('a later success suppresses an older failure', jobItems.filter((item) => item.title === 'pnpm lint').every((item) => !item.needsReview), JSON.stringify(jobItems))
+
 const claudeItems = state.sections.find((section) => section.id === 'claude:claude')?.items ?? []
 check('claude session listed', claudeItems.some((item) => item.title === 'claude demo task'), JSON.stringify(claudeItems.map((item) => item.title)))
 check('stale claude session is idle', claudeItems.find((item) => item.title === 'claude demo task')?.status === 'idle', JSON.stringify(claudeItems[0]?.status))
@@ -441,8 +483,87 @@ check('reviewed item leaves the queue', !afterMark.sections.flatMap((section) =>
 check('review count drops', afterMark.stats.review < withReview.stats.review, JSON.stringify({ before: withReview.stats.review, after: afterMark.stats.review }))
 const allMarked = await call(openRoute, makeReq('/dsh-localdesk/review', 'POST', JSON.stringify({ all: true })))
 check('mark all accepted', allMarked.statusCode === 200, allMarked.body)
+console.log('\nCompletion state machine')
+const t0 = 1_800_000_000_000
+const claude = (status) => [{ id: 'claude:state-1', source: 'claude', kind: 'claude', status }]
+let machine = reconcileCompletions({}, {}, claude('idle'), t0)
+check('startup idle seeds no completion', Object.keys(machine.completions).length === 0, JSON.stringify(machine.completions))
+machine = reconcileCompletions(machine.observed, machine.completions, claude('running'), t0 + 3000)
+machine = reconcileCompletions(machine.observed, machine.completions, claude('idle'), t0 + 6000)
+check('running to idle records a completion', machine.completions['claude:state-1']?.completedAt === t0 + 6000, JSON.stringify(machine.completions))
+
+machine = reconcileCompletions({}, {}, claude('running'), t0)
+machine = reconcileCompletions(machine.observed, machine.completions, claude('idle'), t0 + 31_000)
+check('a 31s observation gap is not a completion', !machine.completions['claude:state-1'], JSON.stringify(machine.completions))
+
+const dsh = (status) => [{ id: 'dsh:session:s1', source: 'dsh', kind: 'session', status, jump: { kind: 'dsh-session', sessionId: 's1' } }]
+machine = reconcileCompletions({}, {}, dsh('running'), t0)
+machine = reconcileCompletions(machine.observed, machine.completions, dsh('idle'), t0 + 29_000)
+check('a 29s DSH turn is below the 30s floor', !machine.completions['dsh:session:s1'], JSON.stringify(machine.completions))
+machine = reconcileCompletions({}, {}, dsh('running'), t0)
+machine = reconcileCompletions(machine.observed, machine.completions, dsh('running'), t0 + 3000)
+machine = reconcileCompletions(machine.observed, machine.completions, dsh('idle'), t0 + 32_000)
+check('a 32s DSH turn records a completion', machine.completions['dsh:session:s1']?.completedAt === t0 + 32_000, JSON.stringify(machine.completions))
+
+machine = reconcileCompletions({}, {}, [{ id: 'dsh:session:s2', source: 'dsh', kind: 'session', status: 'running', jump: { kind: 'dsh-session', sessionId: 's2' } }], t0, { goalSessions: ['s2'] })
+machine = reconcileCompletions(machine.observed, machine.completions, [{ id: 'dsh:session:s2', source: 'dsh', kind: 'session', status: 'idle', jump: { kind: 'dsh-session', sessionId: 's2' } }], t0 + 60_000, { goalSessions: ['s2'] })
+check('a DSH session with a goal is not double-counted', !machine.completions['dsh:session:s2'], JSON.stringify(machine.completions))
+
+const subagent = (status) => [{ id: 'dsh:session:sub', source: 'dsh', kind: 'session', status, statusText: 'subagent', tags: ['subagent'], jump: { kind: 'dsh-session', sessionId: 'sub' } }]
+machine = reconcileCompletions({}, {}, subagent('running'), t0)
+machine = reconcileCompletions(machine.observed, machine.completions, subagent('idle'), t0 + 60_000)
+check('a subagent session is not reviewable', !machine.completions['dsh:session:sub'], JSON.stringify(machine.completions))
+
+machine = reconcileCompletions({}, {}, [{ id: 'claude:state-2', source: 'claude', kind: 'claude', status: 'running' }], t0)
+machine = reconcileCompletions(machine.observed, machine.completions, [{ id: 'claude:state-2', source: 'claude', kind: 'claude', status: 'idle' }], t0 + 5000)
+machine = reconcileCompletions(machine.observed, machine.completions, [{ id: 'claude:state-2', source: 'claude', kind: 'claude', status: 'running' }], t0 + 8000)
+check('resuming clears the completion', !machine.completions['claude:state-2'], JSON.stringify(machine.completions))
+
+check('completion window ends at 72h', completionWithinWindow(t0 - 72 * 3600 * 1000, t0) && !completionWithinWindow(t0 - 72 * 3600 * 1000 - 1, t0))
+
+const completionFile = path.join(HOME, 'Library', 'Application Support', 'dsh-localdesk', 'completions.json')
+fs.mkdirSync(path.dirname(completionFile), { recursive: true })
+fs.writeFileSync(completionFile, JSON.stringify({ version: 1, entries: { 'claude:loaded': { completedAt: t0 - 1000 } }, extras: 1 }))
+const loadedCompletions = loadCompletionsFile(completionFile, t0)
+check('completions.json loads across a Host restart', loadedCompletions['claude:loaded']?.completedAt === t0 - 1000, JSON.stringify(loadedCompletions))
+const restarted = reconcileCompletions({}, loadedCompletions, [{ id: 'claude:loaded', source: 'claude', kind: 'claude', status: 'idle' }], t0)
+check('restart idle keeps the observed completion without seeding history', restarted.completions['claude:loaded']?.completedAt === t0 - 1000 && Object.keys(restarted.completions).length === 1, JSON.stringify(restarted.completions))
+fs.rmSync(completionFile, { force: true })
+
+check('job title extracts a curl host', jobTitle({ label: 'cd /x && for i in $(seq 1 90); do V=$(curl -s https://registry.npmjs.org/dsh-localdesk); done' }) === 'curl registry.npmjs.org', jobTitle({ label: 'cd /x && for i in $(seq 1 90); do V=$(curl -s https://registry.npmjs.org/dsh-localdesk); done' }))
+check('job title unwraps script/npm login', jobTitle({ label: 'cd /x && rm -f /tmp/a && script -q /dev/null npm login' }) === 'npm login', jobTitle({ label: 'cd /x && rm -f /tmp/a && script -q /dev/null npm login' }))
+check('job title picks the last npm action', jobTitle({ label: 'for i in 1; do npm whoami; npm publish; done' }) === 'npm publish', jobTitle({ label: 'for i in 1; do npm whoami; npm publish; done' }))
+check('job title never returns a raw loop', !jobTitle({ label: 'for i in $(seq 1 90); do echo hi; sleep 1; done' }).startsWith('for '), jobTitle({ label: 'for i in $(seq 1 90); do echo hi; sleep 1; done' }))
+
 const cleared = JSON.parse((await call(openRoute, makeReq('/dsh-localdesk/state'))).body)
 check('review queue empty', cleared.stats.review === 0, JSON.stringify(cleared.stats))
+
+console.log('\nCross-harness completion')
+const completionClaudeDir = path.join(HOME, '.claude', 'projects', 'claude-completion')
+const completionClaudeFile = path.join(completionClaudeDir, 'session.jsonl')
+fs.mkdirSync(completionClaudeDir, { recursive: true })
+fs.writeFileSync(completionClaudeFile, JSON.stringify({
+  type: 'user',
+  cwd: '/tmp/claude-completion',
+  sessionId: 'claude-completion',
+  message: { role: 'user', content: [{ type: 'text', text: '跑一个需要验收的 Claude 任务' }] },
+}) + '\n')
+const claudeRunning = JSON.parse((await call(openRoute, makeReq('/dsh-localdesk/state'))).body)
+const claudeInitial = claudeRunning.sections.flatMap((section) => section.items).find((item) => item.title === '跑一个需要验收的 Claude 任务')
+check('external harness starts running without a completion', claudeInitial?.status === 'running' && !claudeInitial?.needsReview, JSON.stringify(claudeInitial))
+const old = new Date(Date.now() - 10 * 60 * 1000)
+fs.utimesSync(completionClaudeFile, old, old)
+const claudeDone = JSON.parse((await call(openRoute, makeReq('/dsh-localdesk/state'))).body)
+const completed = claudeDone.sections.flatMap((section) => section.items).find((item) => item.title === '跑一个需要验收的 Claude 任务')
+check('observed running to idle becomes reviewable', completed?.status === 'done' && completed?.observedCompletion === true && completed?.needsReview === true && completed?.reviewRank === 0, JSON.stringify(completed))
+const completionOnDisk = JSON.parse(fs.readFileSync(completionFile, 'utf8'))
+check('observed completion is persisted to completions.json', typeof completionOnDisk.entries?.[completed.id]?.completedAt === 'number', JSON.stringify(completionOnDisk.entries))
+const completedMark = await call(openRoute, makeReq('/dsh-localdesk/review', 'POST', JSON.stringify({ id: completed.id })))
+check('observed completion can be marked seen', completedMark.statusCode === 200, completedMark.body)
+const afterCompletionMark = JSON.parse((await call(openRoute, makeReq('/dsh-localdesk/state'))).body)
+const reverted = afterCompletionMark.sections.flatMap((section) => section.items).find((item) => item.title === '跑一个需要验收的 Claude 任务')
+check('reviewed observed completion reverts to idle', reverted?.status === 'idle' && !reverted?.observedCompletion && !reverted?.needsReview, JSON.stringify(reverted))
+fs.rmSync(completionClaudeDir, { recursive: true, force: true })
 const badReview = await call(openRoute, makeReq('/dsh-localdesk/review', 'POST', JSON.stringify({})))
 check('review requires an id', badReview.statusCode === 400, badReview.body)
 
@@ -689,6 +810,8 @@ function exercisePanelFocus(data) {
 }
 
 const rendered = text(render(state))
+check('observed completion is labelled', text(render(claudeDone)).some((line) => line.includes('观察到完成')), text(render(claudeDone)).join('|'))
+check('reviewed observed completion drops the observed label', !text(render(afterCompletionMark)).some((line) => line.includes('观察到完成')))
 check('panel renders title', rendered.includes('我的工作台'), rendered.slice(0, 3).join('|'))
 check('no stale-host banner when versions match', !rendered.includes('Host 端版本比页面旧'))
 const focusResult = exercisePanelFocus(state)

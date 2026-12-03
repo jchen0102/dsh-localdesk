@@ -28,9 +28,18 @@ The generic Application Support discovery source was removed in 0.11.0: it could
 
 ## The three numbers
 
-- **To review** — completed or failed, inside the last 72 hours and after the first install, until you tick ✓ or press **Mark all reviewed**. Stored in the plugin's own `reviewed.json` (0600, 30-day TTL).
+- **To review** — task outcomes, inside the last 72 hours and after the first install, until you tick ✓ or press **Mark all reviewed**. Task outcomes are completed goals and Team tasks, external Harness runs observed going `running → idle`, and the latest **failed** shell job per Session + semantic command. Successful and killed jobs never enter the queue. Stored in the plugin's own `reviewed.json` (0600, 30-day TTL).
 - **Executing** — real execution state from DSH sessions/jobs/goals/team tasks, the Codex `task_started` marker, Antigravity's run status, Claude Code's recent writes. Process rows do not count here.
 - **Waiting on me** — Kim unread conversations, blocked goals, waiting team tasks. WeChat has no unread source, so it stays at the channel level.
+
+### What counts as a completed Harness task
+
+The Host only records completions it actually observed while running (three-second scan, 30-second maximum gap). On startup it seeds the current statuses but does not turn pre-existing idle items into completions. A completion disappears if the item starts running again; a reviewed completion immediately reverts to the source's own idle status.
+
+- Antigravity, Claude Code, Codex and MyFlicker: `running → idle/changed`
+- DSH Sessions without a goal and not subagents: `running → idle` for at least 30 seconds
+- Persisted in `completions.json` (0600) so an observed completion survives a Host restart; history is never backfilled
+- Codex no longer becomes `done` just because it is 24 hours old
 
 ## Desktop island (macOS)
 
@@ -62,7 +71,7 @@ The panel's **Sources** button turns any source except DSH on or off. Choices pe
 ## Boundaries
 
 - **Metadata only**: titles, states, timestamps, counts. Message bodies are not read.
-- **Writes stay in the plugin's own cache**: `status.json`, `settings.json`, `reviewed.json`, `open-request`. No Session event is appended and no other app's state changes.
+- **Writes stay in the plugin's own cache**: `status.json`, `settings.json`, `reviewed.json`, `completions.json`, `open-request`. No Session event is appended and no other app's state changes.
 - **Kim** is read through `mycli kim sessions` only (titles, unread counts, last activity); no `history`/`query`, no SQLCipher access.
 - **Antigravity** is read through a fixed read-only `sqlite3` query against `conversation_summaries.db`.
 - Plugin subprocesses are not sandboxed by DSH, so every command is fixed-argv and allowlisted.
@@ -75,7 +84,7 @@ The desk has a search box (title, path, owner, meta, tags) and status chips (All
 ## Layout
 
 - Sources live in `index.js` behind one `Item` contract; the client renders that contract and nothing else.
-- `test/probe.mjs` runs both halves against fixtures and a fake Cordis context: `node test/probe.mjs` (116 checks).
+- `test/probe.mjs` runs both halves against fixtures and a fake Cordis context: `node test/probe.mjs` (142 checks).
 - The Host reports its version through `/state`; if the page is newer than the Host half, the desk says so and asks for a restart instead of silently showing an older source set.
 
 ## Compatibility
@@ -87,7 +96,7 @@ The desk has a search box (title, path, owner, meta, tags) and status chips (All
 
 ## Install
 
-`latest` on npm is **0.14.1**. In DSH, open **Plugins → Add plugin**, install `dsh-localdesk`, then enable the bundle. For development, install this directory instead:
+Install `dsh-localdesk` from npm: in DSH open **Plugins → Add plugin**, enter `dsh-localdesk`, then enable the bundle. For development, install this directory instead:
 
 ```bash
 # from the repository root

@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
     const NS = 'dsh-localdesk'
-    const VERSION = '0.14.1'
+    const VERSION = '0.15.0'
     const POLL_MS = 2500
 
     const EN = {
@@ -48,6 +48,7 @@ window.__ModuleLoader__.load({
       kindClaude: 'Claude Code',
       kindMyFlicker: 'MyFlicker sessions',
       kindKim: 'Kim unread',
+      observedCompletion: 'Observed done',
       kindChannel: 'WeChat channel',
       kindFile: 'App data changes',
       kindItems: 'Items',
@@ -143,6 +144,7 @@ window.__ModuleLoader__.load({
       kindProject: '项目',
       kindMachine: '本机',
       kindKim: 'Kim 未读',
+      observedCompletion: '观察到完成',
       kindJob: '后台作业',
       kindSchedule: '定时任务',
       kindGoal: '目标',
@@ -591,6 +593,7 @@ window.__ModuleLoader__.load({
                 'span',
                 { className: 'md-titlerow' },
                 showKind ? h('span', { className: 'md-kindchip' }, kindLabelFor(item)) : null,
+                item.observedCompletion ? h('span', { className: 'md-kindchip' }, t('observedCompletion')) : null,
                 h('span', { className: 'md-title' }, String(item.title ?? '')),
                 item.needsReview ? h('span', { className: 'md-reviewflag' }, t('review')) : null,
                 Array.isArray(item.tags) && item.tags.length > 0
@@ -671,7 +674,17 @@ window.__ModuleLoader__.load({
           }
         }
         const rankOf = (item) =>
-          item.needsReview ? 0 : item.status === 'running' ? 1 : item.status === 'waiting' ? 2 : item.status === 'changed' ? 3 : 4
+          item.needsReview
+            ? item.reviewRank === 0
+              ? 0
+              : 1
+            : item.status === 'running'
+              ? 2
+              : item.status === 'waiting'
+                ? 3
+                : item.status === 'changed'
+                  ? 4
+                  : 5
         const visibleGroups = allGroups
           .map((group) => ({ ...group, items: group.items.filter(matches) }))
           .filter((group) => group.items.length > 0)
@@ -880,6 +893,7 @@ window.__ModuleLoader__.load({
                   ),
                   h('span', { className: 'md-cardtitle' }, String(group.title ?? '')),
                   h('span', { className: 'md-kind' }, t(KIND_KEYS[group.kind] ?? 'kindItems')),
+                  head?.observedCompletion ? h('span', { className: 'md-kindchip' }, t('observedCompletion')) : null,
                   h('span', { className: 'md-count' }, String(group.items.length)),
                   headStatus ? h('span', { className: 'md-scope' }, headStatus) : null,
                   head && head.needsReview
@@ -1067,7 +1081,18 @@ window.__ModuleLoader__.load({
 
         const items = []
         for (const section of sections) for (const item of section.items ?? []) items.push(item)
-        const rankOf = (item) => (item.needsReview ? 0 : item.status === 'running' ? 1 : item.status === 'waiting' ? 2 : item.status === 'changed' ? 3 : 4)
+        const rankOf = (item) =>
+          item.needsReview
+            ? item.reviewRank === 0
+              ? 0
+              : 1
+            : item.status === 'running'
+              ? 2
+              : item.status === 'waiting'
+                ? 3
+                : item.status === 'changed'
+                  ? 4
+                  : 5
         const groupMap = new Map()
         const groups = []
         for (const item of items) {

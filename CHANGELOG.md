@@ -2,6 +2,24 @@
 
 All notable changes to this package. Format follows [Keep a Changelog](https://keepachangelog.com/), versions follow SemVer.
 
+## 0.15.0 - 2026-12-03
+
+### Added
+
+- Cross-Harness completion review: Antigravity, Claude Code, Codex and MyFlicker items that are observed `running → idle/changed` become reviewable task completions. DSH Sessions without a goal enter the same queue after at least 30 seconds of observed running. Completions are persisted in `completions.json` (0600, atomic) but never seeded from history; a 30-second observation gap prevents false completions.
+- Review ranking puts task completions (goals, Team tasks, Harness completions) before failed shell jobs.
+
+### Changed
+
+- Successful and killed DSH jobs no longer enter review. Only the latest failed job per Session + semantic command signature is reviewable, and a later success clears the older failure.
+- `jobTitle` unwraps shell loops/chains and extracts a semantic action (`npm publish`, `curl registry.npmjs.org`), so raw `for i in $(seq …)` commands no longer become review titles.
+- Codex no longer becomes `done` after 24 hours; without an observed transition it stays `idle`.
+- A reviewed observed completion immediately reverts to the source's own idle status instead of showing "done (observed)" for 72 hours.
+
+### Tests
+
+- State-machine tests with injected timestamps cover startup idle, running→idle, the 30-second gap, the 30-second DSH floor, goal/subagent exclusions, resume revocation, the 72-hour window, restart loading and on-disk persistence (142 checks).
+
 ## 0.14.1 - 2026-12-02
 
 ### Fixed

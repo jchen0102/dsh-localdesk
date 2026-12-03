@@ -26,7 +26,7 @@ export const name = 'dsh-localdesk'
 
 export const inject = ['webServer', 'connection', 'agents']
 
-const VERSION = '0.14.1'
+const VERSION = '0.15.0'
 const ROUTE = '/dsh-localdesk'
 const STATE_PATH = `${ROUTE}/state`
 const OPEN_PATH = `${ROUTE}/open`
@@ -229,18 +229,39 @@ function jobsByOwnerLabels(sessions) {
   return labels
 }
 
-function jobTitle(view) {
-  let raw = String(view.label ?? '').replace(/\s+/g, ' ').trim()
-  if (!raw) return String(view.kind ?? 'job')
-  raw = raw.replace(/^cd\s+\S+\s*&&\s*/, '')
-  if (/^(for|while)\b/.test(raw)) {
-    const matches = [...raw.matchAll(/\b(npm|pnpm|yarn|npx|git|node|bun|python3?|swift|sqlite3|mycli|curl|open|pkill)\s+([a-z][\w-]*)/gi)]
-    if (matches.length > 0) {
-      const last = matches[matches.length - 1]
-      return clip(`${last[1]} ${last[2]}`, 60)
+const JOB_TOOL_PATTERNS = [
+  { re: /\b(npm|pnpm|yarn|npx)\s+([a-z][\w-]*)/gi, title: (m) => `${m[1]} ${m[2]}` },
+  { re: /\bgit\s+([a-z][\w-]*)/gi, title: (m) => `git ${m[1]}` },
+  { re: /\b(curl)\b/gi, title: (m, raw) => {
+      const tail = raw.slice(m.index, m.index + 240)
+      const host = tail.match(/https?:\/\/([^/\s'"]+)/)?.[1]
+      return host ? `curl ${host}` : 'curl'
+    } },
+  { re: /\b(rm)\s+(?:-\S+\s+)*([^\s;|&]+)/gi, title: (m) => `rm ${m[2]}` },
+  { re: /\bcat\s*>\s*([^\s;|&]+)/gi, title: (m) => `cat > ${m[1]}` },
+  { re: /\b(python3?|node|bun|swiftc?|sqlite3|mycli|rg|grep|ffmpeg|open|pkill|chmod|cp|mv|mkdir|scp|ssh)\s+(?:-\S+\s+)*([^\s;|&]+)/gi, title: (m) => `${m[1]} ${m[2]}` },
+]
+
+function lastToolTitle(raw) {
+  let best = null
+  for (const pattern of JOB_TOOL_PATTERNS) {
+    for (const match of raw.matchAll(pattern.re)) {
+      const title = pattern.title(match, raw)
+      if (!best || match.index > best.index) best = { index: match.index, title }
     }
   }
-  return clip(raw, 60)
+  return best?.title
+}
+
+export function jobTitle(view) {
+  let raw = String(view.label ?? '').replace(/\s+/g, ' ').trim()
+  if (!raw) return String(view.kind ?? 'job')
+  raw = raw.replace(/^cd\s+[^&;]+\s*&&\s*/, '')
+  raw = raw.replace(/^(?:nohup|time|exec)\s+/, '').replace(/^timeout\s+\S+\s+/, '')
+  const complex = /^(for|while)\b/.test(raw) || raw.includes('&&') || raw.length > 80
+  if (!complex) return clip(raw, 60)
+  const title = lastToolTitle(raw)
+  return clip(title ?? `shell · ${raw}`, 60)
 }
 
 function collectJobs(ctx, agents, labels) {
@@ -958,7 +979,7 @@ function scanCodex(now) {
   for (const entry of newestFiles(CODEX_ROOT, '.jsonl', CODEX_FILES)) {
     const facts = codexFacts(entry)
     const running = facts.marker === 'task_started' && now - entry.mtime < 60 * 60 * 1000
-    const status = running ? 'running' : now - facts.changedAt < 24 * 60 * 60 * 1000 ? 'idle' : 'done'
+    const status = running ? 'running' : 'idle'
     items.push({
       kind: 'codex',
       key: facts.sessionId,
@@ -1243,8 +1264,181 @@ function saveReviewState() {
   } catch {}
 }
 
-function needsReview(item, now) {
-  if (item.status !== 'done' && item.status !== 'failed') return false
+
+const COMPLETIONS_FILE = path.join(SNAPSHOT_DIR, 'completions.json')
+const COMPLETION_TTL_MS = 7 * 24 * 60 * 60 * 1000
+const COMPLETION_GAP_MS = 30_000
+const DSH_COMPLETION_MIN_MS = 30_000
+
+export function completionWithinWindow(completedAt, now) {
+  return typeof completedAt === 'number' && now - completedAt <= REVIEW_WINDOW_MS
+}
+
+export function loadCompletionsFile(file = COMPLETIONS_FILE, now = Date.now()) {
+  const entries = {}
+  try {
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8'))
+    const source = raw && typeof raw.entries === 'object' && raw.entries !== null ? raw.entries : {}
+    for (const [id, value] of Object.entries(source)) {
+      const completedAt = typeof value === 'number' ? value : value?.completedAt
+      if (typeof completedAt === 'number' && now - completedAt <= COMPLETION_TTL_MS) {
+        entries[id] = { completedAt }
+      }
+    }
+  } catch {}
+  return entries
+}
+
+function saveCompletionsFile(file, entries, now = Date.now()) {
+  const clean = {}
+  for (const [id, value] of Object.entries(entries ?? {})) {
+    if (typeof value?.completedAt === 'number' && now - value.completedAt <= COMPLETION_TTL_MS) {
+      clean[id] = { completedAt: value.completedAt }
+    }
+  }
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+  const tmp = `${file}.${process.pid}.tmp`
+  fs.writeFileSync(tmp, JSON.stringify({ version: 1, entries: clean }), { mode: 0o600 })
+  fs.renameSync(tmp, file)
+  return clean
+}
+
+let completionEntries = loadCompletionsFile(COMPLETIONS_FILE, Date.now())
+let completionObservations = {}
+
+/**
+ * Observe raw harness statuses and record only transitions that happened while
+ * this Host process was watching. No startup seeding, no history replay.
+ */
+export function reconcileCompletions(observed, completions, items, now, options = {}) {
+  const gapMs = options.gapMs ?? COMPLETION_GAP_MS
+  const dshMinMs = options.dshMinMs ?? DSH_COMPLETION_MIN_MS
+  const goalSessions = new Set((options.goalSessions ?? []).map((id) => String(id)))
+  const nextObserved = { ...(observed ?? {}) }
+  const nextCompletions = { ...(completions ?? {}) }
+  const eligible = (items ?? []).filter((item) => {
+    if (item.source === 'dsh') {
+      const sessionId = String(item.jump?.sessionId ?? '')
+      const subagent = item.statusText === 'subagent' || (Array.isArray(item.tags) && item.tags.includes('subagent'))
+      return item.kind === 'session' && sessionId.length > 0 && !subagent && !goalSessions.has(sessionId)
+    }
+    return (
+      item.source === 'antigravity' ||
+      item.source === 'codex' ||
+      item.source === 'claude' ||
+      item.source === 'myflicker'
+    )
+  })
+  const present = new Set(eligible.map((item) => item.id))
+  for (const [id, entry] of Object.entries(nextObserved)) {
+    if (!present.has(id)) entry.missed = true
+  }
+
+  let changed = false
+  for (const item of eligible) {
+    const id = item.id
+    const raw = item.status === 'running' ? 'running' : 'idle'
+    const prior = nextObserved[id]
+    if (!prior) {
+      nextObserved[id] = {
+        status: raw,
+        lastSeenAt: now,
+        runningSince: raw === 'running' ? now : null,
+        missed: false,
+      }
+      if (raw === 'running' && nextCompletions[id]) {
+        delete nextCompletions[id]
+        changed = true
+      }
+      continue
+    }
+    if (prior.missed || now - prior.lastSeenAt > gapMs) {
+      nextObserved[id] = {
+        status: raw,
+        lastSeenAt: now,
+        runningSince: raw === 'running' ? now : null,
+        missed: false,
+      }
+      if (raw === 'running' && nextCompletions[id]) {
+        delete nextCompletions[id]
+        changed = true
+      }
+      continue
+    }
+    const wasRunning = prior.status === 'running'
+    if (raw === 'running') {
+      if (!wasRunning) prior.runningSince = now
+      prior.status = 'running'
+      prior.lastSeenAt = now
+      prior.missed = false
+      if (nextCompletions[id]) {
+        delete nextCompletions[id]
+        changed = true
+      }
+      continue
+    }
+    if (wasRunning) {
+      const duration = now - (prior.runningSince ?? now)
+      const longEnough = !(item.source === 'dsh' && duration < dshMinMs)
+      if (longEnough) {
+        nextCompletions[id] = { completedAt: now }
+        changed = true
+      }
+    }
+    prior.status = 'idle'
+    prior.lastSeenAt = now
+    prior.missed = false
+  }
+
+  for (const [id, value] of Object.entries(nextCompletions)) {
+    if (now - value.completedAt > COMPLETION_TTL_MS) {
+      delete nextCompletions[id]
+      changed = true
+    }
+  }
+  if (Object.keys(nextObserved).length > 500) {
+    for (const [id, entry] of Object.entries(nextObserved)) {
+      if (!present.has(id) && now - (entry.lastSeenAt ?? 0) > 60 * 60 * 1000) delete nextObserved[id]
+    }
+  }
+  return { observed: nextObserved, completions: nextCompletions, changed }
+}
+
+function applyObservedCompletions(items, completions, now) {
+  for (const item of items) {
+    const completion = completions[item.id]
+    if (!completion || !completionWithinWindow(completion.completedAt, now)) continue
+    if (item.status === 'running') continue
+    item.observedCompletion = true
+    item.rawStatus = item.status
+    item.rawChangedAt = item.changedAt
+    item.status = 'done'
+    item.changedAt = completion.completedAt
+  }
+}
+
+function jobSignature(item) {
+  const owner = String(item.jump?.sessionId ?? item.subtitle ?? '')
+  return `${owner}|${item.title}`
+}
+
+function reviewRankFor(item) {
+  if (!item.needsReview) return undefined
+  if (item.source === 'dsh' && item.kind === 'job') return 1
+  if (item.observedCompletion) return 0
+  if (item.source === 'dsh' && (item.kind === 'goal' || item.kind === 'team-task')) return 0
+  return 1
+}
+
+function needsReview(item, now, latestJobs) {
+  if (item.source === 'dsh' && item.kind === 'job') {
+    // Shell jobs are execution detail: only the latest failed outcome of a
+    // semantic signature is reviewable; success/killed never is.
+    if (item.status !== 'failed') return false
+    if (latestJobs && latestJobs.get(item.jobSignature) !== item) return false
+  } else if (item.status !== 'done' && item.status !== 'failed') {
+    return false
+  }
   // Without a completion timestamp there is no way to place it in the review
   // window; showing it forever would be worse than not showing it.
   if (typeof item.changedAt !== 'number') return false
@@ -1283,6 +1477,8 @@ function writeSnapshot(state) {
           statusText: item.statusText,
           changedAt: item.changedAt,
           needsReview: item.needsReview === true,
+          reviewRank: item.reviewRank,
+          observedCompletion: item.observedCompletion === true,
           ownerId: item.ownerId,
           ownerTitle: item.ownerTitle,
           ownerKind: item.ownerKind,
@@ -1291,7 +1487,17 @@ function writeSnapshot(state) {
       }
     }
     const rank = (item) =>
-      item.needsReview ? 0 : item.status === 'running' ? 1 : item.status === 'waiting' ? 2 : item.status === 'changed' ? 3 : 4
+      item.needsReview
+        ? item.reviewRank === 0
+          ? 0
+          : 1
+        : item.status === 'running'
+          ? 2
+          : item.status === 'waiting'
+            ? 3
+            : item.status === 'changed'
+              ? 4
+              : 5
     items.sort((a, b) => rank(a) - rank(b) || (b.changedAt ?? 0) - (a.changedAt ?? 0))
     items.length = Math.min(items.length, SNAPSHOT_ITEMS)
     const payload = {
@@ -1404,22 +1610,75 @@ async function readStateInner(ctx) {
     })
   }
 
+  const rawItems = reports.flatMap((report) => report.items)
+  const goalSessions = new Set()
+  for (const item of rawItems) {
+    if (item.source === 'dsh' && item.kind === 'goal' && item.jump?.sessionId) {
+      goalSessions.add(String(item.jump.sessionId))
+    }
+  }
+  const reconciled = reconcileCompletions(
+    completionObservations,
+    completionEntries,
+    rawItems,
+    now,
+    { goalSessions: [...goalSessions] },
+  )
+  completionObservations = reconciled.observed
+  completionEntries = reconciled.completions
+  if (reconciled.changed) {
+    try {
+      completionEntries = saveCompletionsFile(COMPLETIONS_FILE, completionEntries, now)
+    } catch {}
+  }
+  applyObservedCompletions(rawItems, completionEntries, now)
+
+  const latestJobs = new Map()
+  for (const item of rawItems) {
+    if (item.source !== 'dsh' || item.kind !== 'job') continue
+    item.jobSignature = jobSignature(item)
+    if (item.status === 'running') continue
+    const previous = latestJobs.get(item.jobSignature)
+    if (!previous || (item.changedAt ?? 0) >= (previous.changedAt ?? 0)) {
+      latestJobs.set(item.jobSignature, item)
+    }
+  }
+  for (const item of rawItems) {
+    item.needsReview = needsReview(item, now, latestJobs)
+    if (item.observedCompletion && !item.needsReview) {
+      item.status = item.rawStatus
+      item.changedAt = item.rawChangedAt
+      delete item.observedCompletion
+    }
+    delete item.rawStatus
+    delete item.rawChangedAt
+    item.reviewRank = reviewRankFor(item)
+  }
+
   const sections = []
   const itemsById = new Map()
-  for (const report of reports) {
-    for (const item of report.items) {
-      const bucket = itemsById.get(`${item.source}|${item.kind}`) ?? []
-      bucket.push(item)
-      itemsById.set(`${item.source}|${item.kind}`, bucket)
-    }
+  for (const item of rawItems) {
+    const bucket = itemsById.get(`${item.source}|${item.kind}`) ?? []
+    bucket.push(item)
+    itemsById.set(`${item.source}|${item.kind}`, bucket)
   }
   for (const [sourceId, kind] of SECTION_ORDER) {
     const items = itemsById.get(`${sourceId}|${kind}`) ?? []
     if (items.length === 0) continue
     items.sort((a, b) => {
-      const rank = (status) =>
-        status === 'running' ? 0 : status === 'waiting' ? 1 : status === 'scheduled' ? 2 : 3
-      if (rank(a.status) !== rank(b.status)) return rank(a.status) - rank(b.status)
+      const rank = (item) =>
+        item.needsReview
+          ? item.reviewRank === 0
+            ? 0
+            : 1
+          : item.status === 'running'
+            ? 2
+            : item.status === 'waiting'
+              ? 3
+              : item.status === 'scheduled'
+                ? 4
+                : 5
+      if (rank(a) !== rank(b)) return rank(a) - rank(b)
       return (b.changedAt ?? 0) - (a.changedAt ?? 0)
     })
     sections.push({
@@ -1433,7 +1692,6 @@ async function readStateInner(ctx) {
   }
 
   const allItems = sections.flatMap((section) => section.items)
-  for (const item of allItems) item.needsReview = needsReview(item, now)
 
   const sessionByJump = new Map()
   for (const item of allItems) {
@@ -1472,20 +1730,20 @@ async function readStateInner(ctx) {
       item.ownerKind = item.kind
     }
   }
-  const recentlyChanged = allItems.filter((item) => item.status === 'changed').length
-  const pendingReview = allItems.filter((item) => item.needsReview).length
-  const executing = allItems.filter((item) => item.status === 'running' && item.source !== 'process').length
-  const apps = allItems.filter((item) => item.status === 'running' && item.source === 'process').length
+  const recentlyChanged = rawItems.filter((item) => item.status === 'changed').length
+  const pendingReview = rawItems.filter((item) => item.needsReview).length
+  const executing = rawItems.filter((item) => item.status === 'running' && item.source !== 'process').length
+  const apps = rawItems.filter((item) => item.status === 'running' && item.source === 'process').length
   const okSources = reports.filter((report) => report.meta.health.status !== 'error').length
 
   const snapshotSource = {
     sections,
     stats: {
-      items: sections.reduce((total, section) => total + section.count, 0),
-      running: allItems.filter((item) => item.status === 'running').length,
+      items: rawItems.length,
+      running: rawItems.filter((item) => item.status === 'running').length,
       executing,
       apps,
-      waiting: allItems.filter((item) => item.status === 'waiting').length,
+      waiting: rawItems.filter((item) => item.status === 'waiting').length,
       changed: recentlyChanged,
       review: pendingReview,
     },
@@ -1518,11 +1776,11 @@ async function readStateInner(ctx) {
     now,
     budgetMs: Date.now() - started,
     stats: {
-      items: sections.reduce((total, section) => total + section.count, 0),
-      running: allItems.filter((item) => item.status === 'running').length,
+      items: rawItems.length,
+      running: rawItems.filter((item) => item.status === 'running').length,
       executing,
       apps,
-      waiting: allItems.filter((item) => item.status === 'waiting').length,
+      waiting: rawItems.filter((item) => item.status === 'waiting').length,
       changed: recentlyChanged,
       review: pendingReview,
       sourcesOk: okSources,
