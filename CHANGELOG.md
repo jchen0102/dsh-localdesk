@@ -13,6 +13,12 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 - **Kim mute**: one click from the Kim row; muted conversations disappear from counts and the desk. The Sources panel lists them and unmutes even when offline.
 - `attention.json` (pins/snoozes with `missingSince`) and `settings.kimMuted`, both 0600 atomic.
 
+### Fixed
+
+- Summary text only accepts real `text` content blocks; DSH thinking/reasoning blocks no longer leak into the row, and common Markdown markers are stripped.
+- Kim unread and other `status: waiting` rows keep their snooze across the next GET; `stats.waiting` now excludes snoozed items.
+- Group headers can no longer be snoozed without a visible restore action; only attention-bearing headers show summaries; pinned group heads do not duplicate actions; failed attention actions surface an error instead of failing silently.
+
 ### Changed
 
 - Waiting now includes DSH approvals/questions; it ranks above review in the desk, island and snapshot.
@@ -22,7 +28,7 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 
 ### Tests
 
-- 196 checks, including DSH waiting end-to-end, snooze/pin override, snooze rejection on blocking waits, new-activity clearing, `missingSince`, external summaries, pinned/snoozed UI states, and muted-source UI.
+- 207 checks, including DSH waiting end-to-end, snooze/pin override, snooze rejection on blocking waits, new-activity clearing, `missingSince`, external summaries, pinned/snoozed UI states, and muted-source UI.
 
 ## 0.15.0 - 2026-12-03
 

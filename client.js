@@ -85,6 +85,7 @@ window.__ModuleLoader__.load({
       statusTextPending: 'pending',
       sourceError: 'source failed',
       openFailed: 'Could not open the target',
+      actionFailed: 'Could not update attention',
       hidden: 'more not shown',
       footer: 'Read-only · refreshes every 2.5s',
       islandTitle: 'My desk',
@@ -206,6 +207,7 @@ window.__ModuleLoader__.load({
       statusTextPending: '待领取',
       sourceError: '源读取失败',
       openFailed: '打不开目标',
+      actionFailed: '动作没有生效',
       hidden: '条未显示',
       footer: '只读 · 每 2.5 秒刷新一次',
       islandTitle: '我的工作台',
@@ -232,7 +234,7 @@ window.__ModuleLoader__.load({
       pin: '置顶',
       unpin: '取消置顶',
       snooze: '稍后',
-      snoozed: '稍后提醒',
+      snoozed: '已延迟',
       unsnooze: '立即恢复',
       snooze30: '30 分钟',
       snooze2h: '2 小时',
@@ -612,7 +614,17 @@ window.__ModuleLoader__.load({
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ action, id, ...extra }),
           })
-            .then(() => refresh())
+            .then(async (response) => {
+              if (!response.ok) {
+                let detail = ''
+                try {
+                  detail = String((await response.json())?.error ?? '')
+                } catch {}
+                setNotice(`${t('actionFailed')}${detail ? ' · ' + detail : ''}`)
+                return
+              }
+              refresh()
+            })
             .catch(() => setNotice(t('openFailed')))
         }
 
@@ -1107,8 +1119,11 @@ window.__ModuleLoader__.load({
                   head?.observedCompletion ? h('span', { className: 'md-kindchip' }, t('observedCompletion')) : null,
                   headWaiting ? h('span', { className: 'md-kindchip' }, head.waitingKind === 'question' ? t('waitingQuestion') : head.waitingKind === 'approval' ? t('waitingApproval') : t('waitingOnMe')) : null,
                   head?.needsReview ? h('span', { className: 'md-reviewflag' }, t('review')) : null,
+                  head?.snoozed ? h('span', { className: 'md-kindchip' }, t('snoozed')) : null,
                   h('span', { className: 'md-count' }, String(group.items.length)),
-                  head?.summary ? h('span', { className: 'md-summary md-headsummary' }, String(head.summary)) : null,
+                  (head?.needsReview || headWaiting || head?.pinned) && head?.summary
+                    ? h('span', { className: 'md-summary md-headsummary' }, String(head.summary))
+                    : null,
                   headStatus ? h('span', { className: 'md-scope' }, headStatus) : null,
                   head && head.needsReview
                     ? h(
@@ -1126,7 +1141,7 @@ window.__ModuleLoader__.load({
                         '✓ ' + t('reviewSeen'),
                       )
                     : null,
-                  head
+                  head && !head.pinned
                     ? h(
                         'span',
                         { className: 'md-rowactions' },
@@ -1145,27 +1160,41 @@ window.__ModuleLoader__.load({
                               head.pinned ? t('unpin') : t('pin'),
                             )
                           : null,
-                        (head.needsReview || head.status === 'waiting') && !head.waitingOnMe
+                        head.snoozed
                           ? h(
-                              'select',
+                              'button',
                               {
-                                className: 'md-snoozeselect',
-                                defaultValue: '',
-                                title: t('snooze'),
-                                onClick: (event) => event.stopPropagation(),
-                                onChange: (event) => {
+                                className: 'md-minibtn',
+                                type: 'button',
+                                title: t('unsnooze'),
+                                onClick: (event) => {
                                   event.stopPropagation()
-                                  const preset = event.currentTarget.value
-                                  event.currentTarget.value = ''
-                                  if (preset) actAttention('snooze', head.id, { preset })
+                                  actAttention('unsnooze', head.id)
                                 },
                               },
-                              h('option', { value: '' }, t('snooze') + ' ▾'),
-                              h('option', { value: '30m' }, t('snooze30')),
-                              h('option', { value: '2h' }, t('snooze2h')),
-                              h('option', { value: 'tomorrow-9' }, t('snoozeMorning')),
+                              t('unsnooze'),
                             )
-                          : null,
+                          : (head.needsReview || head.status === 'waiting') && !head.waitingOnMe
+                            ? h(
+                                'select',
+                                {
+                                  className: 'md-snoozeselect',
+                                  defaultValue: '',
+                                  title: t('snooze'),
+                                  onClick: (event) => event.stopPropagation(),
+                                  onChange: (event) => {
+                                    event.stopPropagation()
+                                    const preset = event.currentTarget.value
+                                    event.currentTarget.value = ''
+                                    if (preset) actAttention('snooze', head.id, { preset })
+                                  },
+                                },
+                                h('option', { value: '' }, t('snooze') + ' ▾'),
+                                h('option', { value: '30m' }, t('snooze30')),
+                                h('option', { value: '2h' }, t('snooze2h')),
+                                h('option', { value: 'tomorrow-9' }, t('snoozeMorning')),
+                              )
+                            : null,
                         head.source === 'kim'
                           ? h(
                               'button',

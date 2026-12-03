@@ -23,6 +23,10 @@ fs.writeFileSync(
   { mode: 0o600 },
 )
 process.env.DSH_LOCALDESK_HOME = HOME
+const fakeMycli = path.join(HOME, '.local', 'bin', 'mycli')
+fs.mkdirSync(path.dirname(fakeMycli), { recursive: true })
+fs.writeFileSync(fakeMycli, '#!/bin/sh\nexit 0\n')
+fs.chmodSync(fakeMycli, 0o755)
 const codexDir = path.join(HOME, '.codex', 'sessions', '2026', '11', '23')
 fs.mkdirSync(codexDir, { recursive: true })
 fs.writeFileSync(
@@ -277,7 +281,8 @@ function makeSubprocess(options = {}) {
     spawn(spec) {
       spawned.push(spec.argv)
       const pattern = spec.argv[spec.argv.length - 1]
-      const entry = PGREP.get(pattern) ?? { code: 1, text: '' }
+      const kimCommand = Boolean(options.kimText) && spec.argv.includes('kim') && spec.argv.includes('sessions')
+      const entry = kimCommand ? { code: 0, text: options.kimText } : PGREP.get(pattern) ?? { code: 1, text: '' }
       return {
         stdin: undefined,
         stdout: undefined,
@@ -365,7 +370,7 @@ async function call(route, request) {
 
 /* --------------------------------------------------------------- host checks */
 
-const { apply: applyHost, jobTitle, reconcileCompletions, loadCompletionsFile, completionWithinWindow, snoozeUntilFor, foldApprovalEvents, readDshWaiting, lastAssistantText, snoozeClearedByActivity, loadAttentionFile } = await import(pathToFileURL(ROOT + 'index.js').href)
+const { apply: applyHost, jobTitle, reconcileCompletions, loadCompletionsFile, completionWithinWindow, snoozeUntilFor, foldApprovalEvents, readDshWaiting, lastAssistantText, snoozeClearedByActivity, loadAttentionFile, cleanSummary } = await import(pathToFileURL(ROOT + 'index.js').href)
 const host = makeHostContext()
 applyHost(host.ctx)
 const route = host.routes.find((item) => item.path === '/dsh-localdesk')
@@ -528,11 +533,15 @@ const assistantFixture = {
   seq: 3,
   snapshotEvents: (from) => {
     assistantFrom = from
-    return [{ type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Preview ready.' }] } } }]
+    return [{ type: 'assistant/message', data: { message: { content: [
+      { type: 'thinking', text: 'I should not leak this reasoning.' },
+      { type: 'text', text: '**Preview** `ready`\n# Heading' },
+    ] } } }]
   },
   header: { cwd: '/tmp/x' },
 }
-check('DSH assistant summary reads a bounded tail', lastAssistantText({ get: () => undefined }, assistantFixture) === 'Preview ready.' && assistantFrom === 0, JSON.stringify({ summary: lastAssistantText({ get: () => undefined }, assistantFixture), assistantFrom }))
+check('DSH assistant summary reads a bounded tail and skips thinking', lastAssistantText({ get: () => undefined }, assistantFixture) === 'Preview ready Heading' && assistantFrom === 0, JSON.stringify({ summary: lastAssistantText({ get: () => undefined }, assistantFixture), assistantFrom }))
+check('summary markdown is cleaned', cleanSummary('**bold** `code`\n# heading') === 'bold code heading', cleanSummary('**bold** `code`\n# heading'))
 
 console.log('\nAttention: pin / snooze / mute')
 const attentionUrl = '/dsh-localdesk/attention'
@@ -790,6 +799,34 @@ check('untrusted request rejected', denied.statusCode === 403, String(denied.sta
 
 /* -------------------------------------------------------------- client checks */
 
+console.log('\nKim waiting / mute integration')
+const kimText = [
+  'conversation        unreadMsgCount        activeTime        lastMessage',
+  '────────────────────────────────────────────────',
+  `kim-fixture-group   2   ${Date.now()}   fixture`,
+].join('\n')
+const kimHost = makeHostContext({ subprocess: { kimText } })
+applyHost(kimHost.ctx)
+await new Promise((resolve) => setTimeout(resolve, 120))
+const kimRoute = kimHost.routes.find((item) => item.path === '/dsh-localdesk')
+const kimState = JSON.parse((await call(kimRoute, makeReq('/dsh-localdesk/state'))).body)
+const kimWaitingItem = kimState.sections.flatMap((section) => section.items).find((item) => item.source === 'kim')
+check('Kim unread is scanned as waiting', kimWaitingItem?.status === 'waiting' && kimWaitingItem?.waitingOnMe !== true, JSON.stringify({item: kimWaitingItem, source: kimState.sources.find((s) => s.id === 'kim'), kimSections: kimState.sections.filter((s) => s.source === 'kim')}))
+const kimWaitingBefore = kimState.stats.waiting
+const kimSnooze = await call(kimRoute, makeReq(attentionUrl, 'POST', JSON.stringify({ action: 'snooze', id: kimWaitingItem.id, preset: '30m' })))
+check('Kim waiting accepts a snooze', kimSnooze.statusCode === 200, kimSnooze.body)
+const kimSnoozedState = JSON.parse((await call(kimRoute, makeReq('/dsh-localdesk/state'))).body)
+const kimSnoozedItem = kimSnoozedState.sections.flatMap((section) => section.items).find((item) => item.id === kimWaitingItem.id)
+check('Kim snooze survives the next GET', kimSnoozedItem?.snoozed === true, JSON.stringify(kimSnoozedItem))
+check('Kim snooze reduces stats.waiting', kimSnoozedState.stats.waiting === kimWaitingBefore - 1, JSON.stringify(kimSnoozedState.stats))
+await call(kimRoute, makeReq(attentionUrl, 'POST', JSON.stringify({ action: 'unsnooze', id: kimWaitingItem.id })))
+const kimMute = await call(kimRoute, makeReq(attentionUrl, 'POST', JSON.stringify({ action: 'mute-kim', id: kimWaitingItem.id })))
+check('Kim mute accepted', kimMute.statusCode === 200, kimMute.body)
+const kimMutedState = JSON.parse((await call(kimRoute, makeReq('/dsh-localdesk/state'))).body)
+check('muted Kim row leaves the state', !kimMutedState.sections.flatMap((section) => section.items).some((item) => item.id === kimWaitingItem.id), JSON.stringify(kimMutedState.settings.kimMuted))
+const kimUnmute = await call(kimRoute, makeReq(attentionUrl, 'POST', JSON.stringify({ action: 'unmute-kim', id: kimWaitingItem.id })))
+check('unmute restores the Kim row', kimUnmute.statusCode === 200 && JSON.parse((await call(kimRoute, makeReq('/dsh-localdesk/state'))).body).sections.flatMap((section) => section.items).some((item) => item.id === kimWaitingItem.id), kimUnmute.body)
+
 console.log('\nClient half')
 
 const dictionaries = new Map()
@@ -1024,6 +1061,28 @@ const waitingUiState = {
 const waitingRender = render(waitingUiState)
 check('waiting group header is highlighted', collect(waitingRender, (node) => String(node.props?.className ?? '').includes('md-cardhead--waiting')).length > 0)
 check('waiting group header carries the summary', text(waitingRender).some((line) => line.includes('Apply the migration?')))
+const snoozedHeadState = {
+  ...state,
+  stats: { ...state.stats, waiting: 1, snoozed: 1 },
+  sections: [{ id: 'dsh:session', source: 'dsh', kind: 'session', items: [{ ...waitingUiItem, snoozed: true, snoozedUntil: now + 600000 }] }],
+}
+const snoozedHeadRender = render(snoozedHeadState, { filter: 'snoozed' })
+check('snoozed group header offers restore', text(snoozedHeadRender).some((line) => line.includes('已延迟')) && text(snoozedHeadRender).some((line) => line.includes('立即恢复')))
+const idleHeadState = {
+  ...state,
+  stats: { ...state.stats, waiting: 0 },
+  sections: [{ id: 'dsh:session', source: 'dsh', kind: 'session', items: [{ ...waitingUiItem, status: 'idle', waitingOnMe: false, waitingKind: undefined, waitingCount: undefined, needsReview: false, summary: 'idle internal summary' }] }],
+}
+check('idle group header does not show a summary', !text(render(idleHeadState)).some((line) => line.includes('idle internal summary')))
+const pinnedHeadItem = { ...waitingUiItem, pinned: true, needsReview: true, status: 'done', summary: 'Pinned head' }
+const pinnedHeadChild = { ...jobItems.find((item) => item.title === 'pnpm build'), ownerId: pinnedHeadItem.id, ownerTitle: pinnedHeadItem.title }
+const pinnedHeadState = {
+  ...state,
+  stats: { ...state.stats, pinned: 1, review: 1 },
+  sections: [{ id: 'dsh:session', source: 'dsh', kind: 'session', items: [pinnedHeadItem, pinnedHeadChild] }],
+}
+const pinnedHeadRender = render(pinnedHeadState)
+check('pinned group head actions are not duplicated', text(pinnedHeadRender).filter((line) => line.includes('取消置顶')).length === 1, text(pinnedHeadRender).join('|'))
 const snoozedUiItem = { ...jobItems.find((item) => item.title === 'pnpm build'), snoozed: true, snoozedUntil: now + 600000 }
 const snoozedUiState = {
   ...state,

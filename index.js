@@ -145,6 +145,17 @@ function cleanMeta(values) {
   return values.filter((value) => typeof value === 'string' && value.length > 0).slice(0, 4)
 }
 
+export function cleanSummary(value, limit = 60) {
+  const text = String(value ?? '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/^\s*#{1,6}\s+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return clip(text, limit)
+}
+
 /** Normalize one source report into the wire `Item`. */
 function makeItem(source, kind, raw) {
   const item = {
@@ -160,7 +171,7 @@ function makeItem(source, kind, raw) {
   if (meta.length > 0) item.meta = meta
   if (raw.statusText) item.statusText = clip(raw.statusText, 60)
   if (raw.killed === true) item.killed = true
-  if (typeof raw.summary === 'string' && raw.summary.trim()) item.summary = clip(raw.summary.replace(/\s+/g, ' ').trim(), 60)
+  if (typeof raw.summary === 'string' && raw.summary.trim()) item.summary = cleanSummary(raw.summary)
   if (raw.waitingOnMe === true) {
     item.waitingOnMe = true
     if (raw.waitingKind) item.waitingKind = raw.waitingKind
@@ -183,7 +194,13 @@ function textBlocks(content) {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return undefined
   const text = content
-    .filter((block) => block && typeof block === 'object' && typeof block.text === 'string')
+    .filter(
+      (block) =>
+        block &&
+        typeof block === 'object' &&
+        typeof block.text === 'string' &&
+        (block.type === undefined || block.type === 'text'),
+    )
     .map((block) => block.text)
     .join('\n')
   return text || undefined
@@ -265,7 +282,7 @@ export function readDshWaiting(ctx, session, boundary) {
   const firstApproval = approvals[0]
   const summary = firstQuestion ?? firstApproval?.reason ?? (firstApproval ? `等待批准 ${firstApproval.toolName}` : undefined)
   const kind = questions.length > 0 && approvals.length > 0 ? 'mixed' : questions.length > 0 ? 'question' : 'approval'
-  return { count, kind, summary: summary ? clip(summary.replace(/\s+/g, ' ').trim(), 60) : undefined }
+  return { count, kind, summary: summary ? cleanSummary(summary) : undefined }
 }
 
 export function lastAssistantText(ctx, session) {
@@ -299,7 +316,7 @@ export function lastAssistantText(ctx, session) {
       }
     } catch {}
   }
-  const summary = text ? clip(text.replace(/\s+/g, ' ').trim(), 60) : undefined
+  const summary = text ? cleanSummary(text) : undefined
   sessionSummaryCache.set(key, { seq, text: summary })
   if (sessionSummaryCache.size > 200) sessionSummaryCache.clear()
   return summary
@@ -469,7 +486,7 @@ function collectJobs(ctx, agents, labels) {
       statusText: outcome === 'failed' ? 'failed' : view.status === 'running' ? undefined : view.status,
       summary:
         outcome === 'failed'
-          ? clip(String(view.detail ?? 'exit code != 0').replace(/\s+/g, ' ').trim(), 60)
+          ? cleanSummary(view.detail ?? 'exit code != 0')
           : undefined,
       meta: cleanMeta([
         view.progress ? clip(view.progress, 80) : '',
@@ -910,7 +927,6 @@ function parseKimSessions(text) {
 }
 
 async function refreshKim(ctx, signal) {
-  if (kimCache.running) return
   kimCache.running = true
   try {
     const result = await runAllowlisted(ctx, [MYCLI, 'kim', 'sessions'], signal)
@@ -1440,7 +1456,11 @@ function sourceList(ctx) {
         fs.existsSync(MYCLI)
           ? { available: true, confidence: 'medium', evidence: displayPath(MYCLI) }
           : { available: false, confidence: 'low', evidence: 'no mycli' },
-      scan: () => kimCache.items.filter((item) => !kimMuted.some((muted) => muted.id === item.key)),
+      scan: () =>
+        kimCache.items.filter((item) => {
+          const id = `kim:kim:${item.key}`
+          return !kimMuted.some((muted) => muted.id === id || muted.id === item.key || muted.title === item.key)
+        }),
     },
     {
       id: 'myflicker',
@@ -1694,7 +1714,7 @@ export function snoozeClearedByActivity(item, snooze, now) {
   const newCount = countOfAttention(item)
   const oldCount = typeof snooze.setCount === 'number' ? snooze.setCount : newCount
   const newerChanged = typeof item.changedAt === 'number' && item.changedAt > snooze.setAt
-  return Boolean((item.needsReview || item.waitingOnMe) && (newCount > oldCount || newerChanged))
+  return Boolean((item.needsReview || item.waitingOnMe || item.status === 'waiting') && (newCount > oldCount || newerChanged))
 }
 
 function clearSnoozeForActivity(item, now) {
@@ -1754,7 +1774,7 @@ function applyAttention(rawItems, now) {
       changed = true
       continue
     }
-    if (!item.needsReview && !item.waitingOnMe) {
+    if (!item.needsReview && !item.waitingOnMe && item.status !== 'waiting') {
       delete attentionState.snoozed[id]
       changed = true
       continue
@@ -2289,7 +2309,7 @@ async function readStateInner(ctx) {
       running: rawItems.filter((item) => item.status === 'running').length,
       executing,
       apps,
-      waiting: rawItems.filter((item) => item.status === 'waiting').length,
+      waiting,
       changed: recentlyChanged,
       review: pendingReview,
       snoozed,
@@ -2441,7 +2461,7 @@ export function apply(ctx) {
               if (!id && action !== 'unmute-kim') return sendJson(res, 400, { error: 'invalid id' })
               if (action === 'unmute-kim') {
                 const before = kimMuted.length
-                kimMuted = kimMuted.filter((entry) => entry.id !== id)
+                kimMuted = kimMuted.filter((entry) => entry.id !== id && entry.title !== id)
                 if (kimMuted.length !== before) saveSourceSettings()
                 invalidateState()
                 return sendJson(res, 200, { ok: true, kimMuted })
@@ -2479,8 +2499,8 @@ export function apply(ctx) {
               } else if (action === 'mute-kim') {
                 if (item.source !== 'kim') return sendJson(res, 400, { error: 'not kim' })
                 const key = String(item.title ?? '')
-                if (key && !kimMuted.some((entry) => entry.id === key)) {
-                  kimMuted = kimMuted.concat([{ id: key, title: key, at: Date.now() }])
+                if (key && !kimMuted.some((entry) => entry.id === item.id || entry.title === key)) {
+                  kimMuted = kimMuted.concat([{ id: item.id, title: key, at: Date.now() }])
                   saveSourceSettings()
                 }
               } else {
