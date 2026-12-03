@@ -406,6 +406,8 @@ const snap = JSON.parse(fs.readFileSync(snapFile, 'utf8'))
 check('desktop snapshot written', snap.schema === 1 && typeof snap.at === 'number' && snap.items.length > 0, JSON.stringify({ schema: snap.schema, items: snap.items?.length }))
 check('desktop snapshot carries stats', typeof snap.stats.running === 'number' && typeof snap.stats.executing === 'number' && typeof snap.stats.apps === 'number' && typeof snap.stats.changed === 'number')
 check('desktop snapshot carries review state', typeof snap.stats.review === 'number' && snap.items.every((item) => typeof item.needsReview === 'boolean'), JSON.stringify(snap.stats))
+const reviewIds = state.sections.flatMap((section) => section.items).filter((item) => item.needsReview).map((item) => item.id)
+check('desktop snapshot keeps every current review item', reviewIds.every((id) => snap.items.some((item) => item.id === id)), JSON.stringify({ reviewIds, snapshot: snap.items.map((item) => item.id) }))
 check('failed jobs carry the failure review rank', snap.items.filter((item) => item.needsReview).every((item) => item.kind === 'job' ? item.reviewRank === 1 : true), JSON.stringify(snap.items.filter((item) => item.needsReview)))
 check('desktop snapshot ids are complete', snap.items.every((item) => typeof item.id === 'string' && !item.id.includes('undefined')), JSON.stringify(snap.items.slice(0, 2).map((item) => item.id)))
 
@@ -641,6 +643,25 @@ const waitingPin = await call(waitingRoute, makeReq(attentionUrl, 'POST', JSON.s
 check('DSH waiting can be pinned', waitingPin.statusCode === 200, waitingPin.body)
 await call(waitingRoute, makeReq(attentionUrl, 'POST', JSON.stringify({ action: 'unpin', id: waitingSessionItem.id })))
 
+console.log('\nAction IPC')
+const actionDir = path.join(HOME, 'Library', 'Application Support', 'dsh-localdesk', 'actions')
+fs.mkdirSync(actionDir, { recursive: true })
+const writeAction = (name, value) => fs.writeFileSync(path.join(actionDir, name), JSON.stringify(value))
+writeAction('a-open-session.json', { type: 'open-session', sessionId: 'sess-alpha-0001' })
+const actionSessionState = JSON.parse((await call(openRoute, makeReq('/dsh-localdesk/state'))).body)
+check('open-session action is exposed', actionSessionState.openRequest?.type === 'open-session' && actionSessionState.openRequest?.sessionId === 'sess-alpha-0001', JSON.stringify(actionSessionState.openRequest))
+check('consumed action file is removed', !fs.existsSync(path.join(actionDir, 'a-open-session.json')))
+writeAction('b-open-desk.json', { type: 'open-desk' })
+const actionDeskState = JSON.parse((await call(openRoute, makeReq('/dsh-localdesk/state'))).body)
+check('open-desk action is exposed', actionDeskState.openRequest?.type === 'open-desk', JSON.stringify(actionDeskState.openRequest))
+writeAction('c-review.json', { type: 'review', id: 'action-fixture' })
+await call(openRoute, makeReq('/dsh-localdesk/state'))
+const reviewedNow = JSON.parse(fs.readFileSync(path.join(HOME, 'Library', 'Application Support', 'dsh-localdesk', 'reviewed.json'), 'utf8'))
+check('review action writes reviewed.json', typeof reviewedNow.items['action-fixture'] === 'number' && !fs.existsSync(path.join(actionDir, 'c-review.json')), JSON.stringify(reviewedNow.items))
+writeAction('d-bad.json', 'not-json')
+await call(openRoute, makeReq('/dsh-localdesk/state'))
+check('malformed action is consumed', !fs.existsSync(path.join(actionDir, 'd-bad.json')))
+
 const withReview = JSON.parse((await call(openRoute, makeReq('/dsh-localdesk/state'))).body)
 const reviewItem = withReview.sections.flatMap((section) => section.items).find((item) => item.needsReview)
 check('completed item needs review', Boolean(reviewItem), JSON.stringify(withReview.stats))
@@ -657,6 +678,36 @@ check('reviewed item leaves the queue', !afterMark.sections.flatMap((section) =>
 check('review count drops', afterMark.stats.review < withReview.stats.review, JSON.stringify({ before: withReview.stats.review, after: afterMark.stats.review }))
 const allMarked = await call(openRoute, makeReq('/dsh-localdesk/review', 'POST', JSON.stringify({ all: true })))
 check('mark all accepted', allMarked.statusCode === 200, allMarked.body)
+
+// A desktop review-all action must never clear a snoozed review item.
+const originalJobsList = jobsService.list
+const snoozeGuardJob = {
+  id: 'bash-job-snooze-guard',
+  kind: 'bash',
+  label: 'snooze guard failed',
+  owner: 'sess-alpha-0001',
+  status: 'failed',
+  progress: '',
+  startedAt: now - 1000,
+  finishedAt: now,
+  exitCode: 1,
+  output: { total: 1, earliest: 0 },
+}
+jobsService.list = function (caller) {
+  return [...originalJobsList.call(this, caller), snoozeGuardJob]
+}
+const guardState = JSON.parse((await call(openRoute, makeReq('/dsh-localdesk/state'))).body)
+const guardItem = guardState.sections.flatMap((section) => section.items).find((item) => item.id === 'dsh:job:bash-job-snooze-guard')
+check('snooze guard item is reviewable', guardItem?.needsReview === true, JSON.stringify(guardItem))
+check('snooze guard item snoozes', (await snooze(guardItem.id)).statusCode === 200)
+writeAction('e-review-all.json', { type: 'review-all' })
+const guardAfter = JSON.parse((await call(openRoute, makeReq('/dsh-localdesk/state'))).body)
+const guardAfterItem = guardAfter.sections.flatMap((section) => section.items).find((item) => item.id === guardItem.id)
+const guardReviewed = JSON.parse(fs.readFileSync(path.join(HOME, 'Library', 'Application Support', 'dsh-localdesk', 'reviewed.json'), 'utf8'))
+check('review-all action does not clear a snoozed item', guardAfterItem?.snoozed === true && guardAfterItem?.needsReview === true && typeof guardReviewed.items[guardItem.id] !== 'number', JSON.stringify({ item: guardAfterItem, reviewed: guardReviewed.items[guardItem.id] }))
+await call(openRoute, makeReq(attentionUrl, 'POST', JSON.stringify({ action: 'unsnooze', id: guardItem.id })))
+await call(openRoute, makeReq('/dsh-localdesk/review', 'POST', JSON.stringify({ id: guardItem.id })))
+jobsService.list = originalJobsList
 console.log('\nCompletion state machine')
 const t0 = 1_800_000_000_000
 const claude = (status) => [{ id: 'claude:state-1', source: 'claude', kind: 'claude', status }]
@@ -948,7 +999,7 @@ const overlay = registrations.find((entry) => entry.options.name === 'shell.over
 check('panellist registration', panellist?.options.id === 'localdesk' && panellist.options.order === 7, JSON.stringify(panellist?.options))
 check('panellist label localizes', panellist?.options.label?.() === '我的工作台', panellist?.options.label?.())
 check('main registration', main?.options.key === 'localdesk', JSON.stringify(main?.options))
-check('island registration', overlay?.options.id === 'localdesk-island' && overlay.options.order === 5, JSON.stringify(overlay?.options))
+check('bridge registration', overlay?.options.id === 'localdesk-bridge' && overlay.options.order === 5, JSON.stringify(overlay?.options))
 
 function text(node, out = []) {
   if (node === null || node === undefined || node === false) return out
@@ -1075,7 +1126,7 @@ const idleHeadState = {
 }
 check('idle group header does not show a summary', !text(render(idleHeadState)).some((line) => line.includes('idle internal summary')))
 const pinnedHeadItem = { ...waitingUiItem, pinned: true, needsReview: true, status: 'done', summary: 'Pinned head' }
-const pinnedHeadChild = { ...jobItems.find((item) => item.title === 'pnpm build'), ownerId: pinnedHeadItem.id, ownerTitle: pinnedHeadItem.title }
+const pinnedHeadChild = { ...jobItems.find((item) => item.title === 'pnpm build'), needsReview: false, ownerId: pinnedHeadItem.id, ownerTitle: pinnedHeadItem.title }
 const pinnedHeadState = {
   ...state,
   stats: { ...state.stats, pinned: 1, review: 1 },
@@ -1083,6 +1134,7 @@ const pinnedHeadState = {
 }
 const pinnedHeadRender = render(pinnedHeadState)
 check('pinned group head actions are not duplicated', text(pinnedHeadRender).filter((line) => line.includes('取消置顶')).length === 1, text(pinnedHeadRender).join('|'))
+check('pinned group head review button is not duplicated', collect(pinnedHeadRender, (node) => String(node.props?.className ?? '').includes('md-reviewbtn')).length === 1, JSON.stringify(collect(pinnedHeadRender, (node) => String(node.props?.className ?? '').includes('md-reviewbtn')).length))
 const snoozedUiItem = { ...jobItems.find((item) => item.title === 'pnpm build'), snoozed: true, snoozedUntil: now + 600000 }
 const snoozedUiState = {
   ...state,
@@ -1202,46 +1254,50 @@ const failedElement = main.component({ ctx: slotCtx })
 const failedText = text(failedElement.type(failedElement.props))
 check('failure state renders', failedText.some((line) => line.includes('HTTP 401')))
 
-/* ---------------------------------------------------------------- island */
+const historyItem = {
+  ...jobItems.find((item) => item.title === 'pnpm build'),
+  needsReview: false,
+  reviewed: Date.now() - 1000,
+  status: 'done',
+  changedAt: Date.now() - 1000,
+  title: 'reviewed history item',
+}
+const historyState = {
+  ...state,
+  stats: { ...state.stats, review: 0 },
+  sections: [{ id: 'dsh:job', source: 'dsh', kind: 'job', items: [historyItem] }],
+}
+check('history filter lists reviewed work', text(render(historyState, { filter: 'history' })).some((line) => line.includes('reviewed history item')))
+check('history filter is not the review queue', !text(render(historyState, { filter: 'review' })).some((line) => line.includes('reviewed history item')))
+const olderHistory = { ...historyItem, id: 'dsh:job:older', title: 'older history item', changedAt: Date.now() - 5000 }
+const historySorted = render({ ...historyState, sections: [{ id: 'dsh:job', source: 'dsh', kind: 'job', items: [olderHistory, historyItem] }] }, { filter: 'history' })
+const historyText = text(historySorted)
+check('history is newest first', historyText.findIndex((line) => line.includes('reviewed history item')) < historyText.findIndex((line) => line.includes('older history item')), historyText.join('|'))
+const emptyHistoryRender = render({ ...historyState, sections: [] }, { filter: 'history' })
+check('empty history has no card', collect(emptyHistoryRender, (node) => node.props?.className === 'md-cardtitle' && text(node).join('') === '已做完').length === 0)
 
-function renderIsland(data, expanded) {
-  ReactState.queue = [undefined, expanded, undefined, { status: 'ready', data, error: null, at: now }, undefined]
+/* ---------------------------------------------------------------- bridge */
+
+function renderBridge(data) {
+  ReactState.queue = [{ status: 'ready', data, error: null, at: now }, 0]
+  effectFns.length = 0
   const element = overlay.component({ ctx: slotCtx })
-  return element.type(element.props)
+  const rendered = element.type(element.props)
+  for (const effect of effectFns) effect()
+  effectFns.length = 0
+  return rendered
 }
 
-const islandCollapsed = renderIsland(state, false)
-const collapsedText = text(islandCollapsed)
-check('island renders when there is work', Boolean(islandCollapsed))
-check('island shows review/exec/wait counts', ['6', '1'].every((value) => collapsedText.includes(value)) && collapsedText.includes('执行中'), collapsedText.join('|'))
-check('island pill is a button', collect(islandCollapsed, (node) => node.type === 'button').length === 1)
-
-const islandExpanded = renderIsland(state, true)
-const expandedText = text(islandExpanded)
-check('island expands into a card', expandedText.includes('打开工作台') && expandedText.includes('Esc 收起'))
-const islandRows = collect(islandExpanded, (node) => node.props?.className === 'mi-row')
-check('island lists at most five rows', islandRows.length > 0 && islandRows.length <= 5, String(islandRows.length))
-opened.length = 0
-for (const row of islandRows) row.props.onClick()
-check('island rows route like the desk', opened.includes('sess-alpha-0001'), JSON.stringify(opened))
-
-const islandButtons = collect(islandExpanded, (node) => node.type === 'button' && node.props?.className === 'mi-open')
+const bridgeSession = renderBridge({
+  ...state,
+  openRequest: { type: 'open-session', sessionId: 'sess-alpha-0001', at: now },
+})
+check('bridge renders nothing', bridgeSession === null)
+check('bridge opens a requested session', opened.includes('sess-alpha-0001'), JSON.stringify(opened))
 panels.length = 0
-islandButtons[0]?.props.onClick()
-check('island opens the desk panel', panels.includes('localdesk'), JSON.stringify(panels))
-
-const islandEmpty = renderIsland({ ...emptyState, stats: { ...emptyState.stats } }, false)
-check('island hides itself when empty', islandEmpty === null)
-
-ReactState.queue = [undefined, false, true, { status: 'ready', data: state, error: null, at: now }, undefined]
-const previewEl = overlay.component({ ctx: slotCtx })
-const previewText = text(previewEl.type(previewEl.props))
-check('island hover preview names the counts and the action', previewText.some((line) => line.includes('点击展开')) && previewText.some((line) => line.includes('执行中')), previewText.join('|'))
-
-const staleIsland = text(renderIsland({ ...state, version: '0.0.9' }, false))
-check('island names a stale Host instead of a bare dot', staleIsland.some((line) => line.includes('重启生效')), staleIsland.join('|'))
-const staleDots = collect(renderIsland({ ...state, version: '0.0.9' }, false), (node) => String(node.props?.className ?? '').includes('mi-dot--warn'))
-check('stale Host uses the warning dot', staleDots.length === 1, String(staleDots.length))
+renderBridge({ ...state, openRequest: { type: 'open-desk', at: now } })
+check('bridge opens the desk panel', panels.includes('localdesk'), JSON.stringify(panels))
+check('bridge ignores a missing request', renderBridge({ ...state, openRequest: null }) === null)
 
 /* ---------------------------------------------------------------- cleanup */
 

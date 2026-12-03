@@ -36,7 +36,7 @@ The generic Application Support discovery source was removed in 0.11.0: it could
 ### Pin, snooze, and mute
 
 - **Pin** any task row except `files` / `process`; up to three pinned items move to a top section and out of their original group.
-- **Snooze** review/waiting items for 30 minutes, 2 hours, or tomorrow 09:00 local time. Snoozed items leave the island and red-dot counts, and are visible only through the **Snoozed** filter, whose label carries the count. New activity clears the snooze automatically. A DSH approval/question cannot be snoozed.
+- **Snooze** review/waiting items for 30 minutes, 2 hours, or tomorrow 09:00 local time. Snoozed items leave the capsule and red-dot counts, and are visible only through the **Snoozed** filter, whose label carries the count. New activity clears the snooze automatically. A DSH approval/question cannot be snoozed.
 - Pin and snooze override each other.
 - **Mute** a Kim conversation from its row; it disappears from counts and the desk. The Sources panel lists muted conversations and can unmute them even while they are offline.
 - Persisted in `attention.json` (pins, snoozes, `missingSince`) and `settings.json` (`kimMuted`), both 0600 and atomic.
@@ -50,27 +50,22 @@ The Host only records completions it actually observed while running (three-seco
 - Persisted in `completions.json` (0600) so an observed completion survives a Host restart; history is never backfilled
 - Codex no longer becomes `done` just because it is 24 hours old
 
-## Desktop island (macOS)
+## Layout
 
-The in-window island hides when the DSH window loses focus; the external helper hides when DSH is frontmost, so only one is visible at a time.
+The Host half is split into small read-only modules:
 
-The helper is a counts-only pill whose width follows its metrics; it turns amber when anything needs review. Clicking it writes an open-desk request and activates DSH; the in-page island refreshes immediately on window focus and switches the desk panel to `localdesk`.
-
-```bash
-bash helper/install.sh     # builds the Swift helper and loads a LaunchAgent
-bash helper/uninstall.sh   # removes the LaunchAgent and the binary
-```
-
-It reads `~/Library/Application Support/dsh-localdesk/status.json` (written by the Host every three seconds, mode 0600) and stops showing when the snapshot goes stale. It is a locally built, unsigned binary; removing it is a one-liner.
-
-## Source switches
-
-The panel's **Sources** button turns any source except DSH on or off. Choices persist in `~/Library/Application Support/dsh-localdesk/settings.json` (0600) and apply without restarting the plugin. Chat sources (Kim, WeChat) are enabled by default and can be switched off; disabling a source removes its rows, its counts and its snapshot entries.
+- `index.js` — source registry, state budget, snapshot and HTTP routes.
+- `lib/paths.js` — the `DSH_LOCALDESK_HOME` seam and every source/cache path.
+- `lib/util.js` — shared pure readers, clipping, summaries and subprocess helper.
+- `lib/attention.js` — review/pin/snooze rules and `reviewed.json` / `attention.json`.
+- `lib/completions.js` — the observed completion state machine and `completions.json`.
+- `lib/sources/*.js` — one read-only scan module per source; `index.js` assembles their probes/scans into the source registry.
+- `test/probe.mjs` runs both halves against fixtures and a fake Cordis context: `node test/probe.mjs` (214 checks). The Host reports its version through `/state`; a newer page asks for a restart instead of silently showing an older source set.
 
 ## Where it lives
 
 - Sidebar entry **My desk** (「我的工作台」) and its main panel.
-- A frame-wide island at the top of the window: counts, top five items, **Open desk**. It hides when there is nothing to show, refreshes every 2.5s while open, and closes on Esc or an outside click.
+- A no-visual `DeskBridge` overlay that refreshes on window focus and executes `open-session` / `open-desk` requests from the desktop capsule.
 - Routes behind the app's connection trust:
   - `GET /dsh-localdesk/state`
   - `POST /dsh-localdesk/open` (allowlisted app or `http(s)` URL, never a shell string)
@@ -80,7 +75,7 @@ The panel's **Sources** button turns any source except DSH on or off. Choices pe
 ## Boundaries
 
 - **Metadata only**: titles, states, timestamps, counts. Message bodies are not read.
-- **Writes stay in the plugin's own cache**: `status.json`, `settings.json`, `reviewed.json`, `completions.json`, `attention.json`, `open-request`. No Session event is appended and no other app's state changes.
+- **Writes stay in the plugin's own cache**: `status.json`, `settings.json`, `reviewed.json`, `completions.json`, `attention.json`, `open-request`, and the helper's `actions/` inbox. No Session event is appended and no other app's state changes.
 - **Kim** is read through `mycli kim sessions` only (titles, unread counts, last activity); no `history`/`query`, no SQLCipher access.
 - **Antigravity** is read through a fixed read-only `sqlite3` query against `conversation_summaries.db`.
 - Plugin subprocesses are not sandboxed by DSH, so every command is fixed-argv and allowlisted.
@@ -89,20 +84,28 @@ The panel's **Sources** button turns any source except DSH on or off. Choices pe
 
 ## Filtering
 
-The desk has a search box (title, path, owner, meta, tags) and status chips (All / Running / Waiting / Changed / To review). Filtering is client-side: the summary above stays global, section counts show what survived the filter, and an empty result says so instead of hiding the page.
+The desk has a search box (title, path, owner, meta, tags) and status chips (All / Running / Waiting / Changed / To review / Snoozed / 已做完). Filtering is client-side: the summary above stays global, section counts show what survived the filter, and an empty result says so instead of hiding the page.
 
-## Layout
+## Desktop capsule
 
-- Sources live in `index.js` behind one `Item` contract; the client renders that contract and nothing else.
-- `test/probe.mjs` runs both halves against fixtures and a fake Cordis context: `node test/probe.mjs` (207 checks).
-- The Host reports its version through `/state`; if the page is newer than the Host half, the desk says so and asks for a restart instead of silently showing an older source set.
+![Desktop capsule with 等我, 待 review and 执行中](assets/capsule.png)
+
+The external helper stays above every Space and never disappears when DSH is
+frontmost. Click it (or drag by <=4px) to open a 390px card showing only 等我,
+待 review and 执行中. The card writes file actions for review/open; the Host
+consumes them through `actions/`, and the workbench keeps the historical
+`已做完` view.
+
+## Source switches
+
+The panel's **Sources** button turns any source except DSH on or off. Choices persist in `~/Library/Application Support/dsh-localdesk/settings.json` (0600) and apply without restarting the plugin. Chat sources (Kim, WeChat) are enabled by default and can be switched off; disabling a source removes its rows, its counts and its snapshot entries.
 
 ## Compatibility
 
 - Requires Node `^22.19.0 || >=24.0.0` (the DSH app runtime).
 - Hard dependencies: `webServer`, `connection`, `agents`. Without them the plugin does not activate.
 - Optional services: `jobs`, `schedule`, `goals`, `agentTeams`, `subprocess`. A profile that lacks one degrades per source; every other source keeps working.
-- Optional tools: `mycli` for Kim (source absent without it), `sqlite3` for Antigravity, the Swift helper for the desktop pill.
+- Optional tools: `mycli` for Kim (source absent without it), `sqlite3` for Antigravity, the Swift helper for the desktop capsule.
 
 ## Install
 

@@ -2,6 +2,33 @@
 
 All notable changes to this package. Format follows [Keep a Changelog](https://keepachangelog.com/), versions follow SemVer.
 
+## 0.17.0 - 2026-12-03
+
+### Added
+
+- **Always-on desktop capsule**: the external helper no longer hides when DSH is frontmost or when the snapshot is stale. It stays on every Space, can be dragged anywhere with the position persisted, shows a muted `工作台 · 离线` state after 15 seconds, and has a right-click menu for starting DSH, resetting its position, hiding for one hour, and quitting.
+- **Expanded capsule card**: click (or a <=4px drag) opens a 390px card next to the capsule. It shows only 等我 / 待 review / 执行中, with a one-line summary, direct row opening, a `✓` review action, `全部已看`, and `追溯已做完 → 工作台`. It opens above or below the capsule and stays inside the screen.
+- **File IPC**: the helper writes atomic `0600` actions under `actions/` (`review`, `review-all`, `open-session`, `open-desk`). The Host consumes them immediately through `fs.watch` with the regular state read as fallback, and exposes the last navigation request as `openRequest`.
+- **History view**: the workbench filter bar now has `已做完`, showing reviewed or completed non-active tasks newest first.
+- The Host snapshot now prioritises all waiting, review and executing items and keeps up to 40 rows.
+
+### Changed
+
+- The Host half is split into `lib/paths.js`, `lib/util.js`, `lib/attention.js`, `lib/completions.js`, and one adapter per source under `lib/sources/`; `index.js` now only assembles sources, state, snapshot and routes. Public exports are unchanged.
+- `DeskBridge` replaces the in-window island with a no-visual overlay: it refreshes on focus and executes `open-session` / `open-desk` requests. The desktop capsule is the only persistent surface.
+- `package.json` ships `lib/`, and preflight syntax-checks every module before running the probe.
+
+### Fixed
+
+- The desktop card panel is a `KeyablePanel`, so Esc closes it reliably; section headers show true totals instead of the truncated row count.
+- A desktop `review-all` action no longer clears a snoozed item, and the action watcher invalidates the in-flight state before consuming.
+- An empty `已做完` history view no longer renders an empty card alongside the no-match message.
+- A pinned group head never renders a duplicate "seen" button in its original group.
+
+### Tests
+
+- 214 checks, including action-IPC consumption, bridge routing, history filtering, and snapshot review coverage.
+
 ## 0.16.0 - 2026-12-03
 
 ### Added

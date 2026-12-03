@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
     const NS = 'dsh-localdesk'
-    const VERSION = '0.16.0'
+    const VERSION = '0.17.0'
     const POLL_MS = 2500
 
     const EN = {
@@ -107,6 +107,7 @@ window.__ModuleLoader__.load({
       filterChanged: 'Changed',
       filterReview: 'To review',
       filterSnoozed: 'Snoozed',
+      filterHistory: 'Done',
       review: 'To review',
       pinned: 'Pinned',
       pin: 'Pin',
@@ -229,6 +230,7 @@ window.__ModuleLoader__.load({
       filterChanged: '有变动',
       filterReview: '待 review',
       filterSnoozed: '稍后提醒',
+      filterHistory: '已做完',
       review: '待 review',
       pinned: '置顶',
       pin: '置顶',
@@ -826,6 +828,21 @@ window.__ModuleLoader__.load({
         const allItems = sections.flatMap((section) => section.items ?? [])
         const pinnedItems = allItems.filter((item, index, list) => item.pinned && list.findIndex((candidate) => candidate.id === item.id) === index)
         const visiblePinned = pinnedItems.filter((item) => matches(item, true))
+        const historyItems =
+          statusFilter === 'history'
+            ? allItems
+                .filter((item) => !item.pinned && !item.snoozed)
+                .filter((item) => item.reviewed || ((item.status === 'done' || item.status === 'failed') && !item.needsReview))
+                .filter((item) => {
+                  if (!needle) return true
+                  return [item.title, item.subtitle, item.summary, ...(item.meta ?? [])]
+                    .filter((value) => typeof value === 'string')
+                    .join(' ')
+                    .toLowerCase()
+                    .includes(needle)
+                })
+                .sort((a, b) => (b.changedAt ?? 0) - (a.changedAt ?? 0))
+            : []
 
         const allGroups = []
         const groupByOwner = new Map()
@@ -956,6 +973,7 @@ window.__ModuleLoader__.load({
                   ['changed', t('filterChanged')],
                   ['review', t('filterReview')],
                   ['snoozed', `${t('filterSnoozed')}${(stats.snoozed ?? 0) > 0 ? ' ' + stats.snoozed : ''}`],
+                  ['history', t('filterHistory')],
                 ].map(([value, label]) =>
                   h(
                     'button',
@@ -1056,7 +1074,7 @@ window.__ModuleLoader__.load({
             )
           }
 
-          if (filtering && visibleGroups.length === 0 && visiblePinned.length === 0) {
+          if (filtering && visibleGroups.length === 0 && visiblePinned.length === 0 && historyItems.length === 0) {
             body.push(h('div', { className: 'md-empty', key: 'nomatch' }, t('noMatch')))
           }
 
@@ -1077,7 +1095,24 @@ window.__ModuleLoader__.load({
             )
           }
 
-          for (const group of visibleGroups) {
+          if (statusFilter === 'history' && historyItems.length > 0) {
+            body.push(
+              h(
+                'section',
+                { className: 'md-card', key: 'history' },
+                h(
+                  'div',
+                  { className: 'md-cardhead' },
+                  h('span', { className: 'md-dot', style: { background: IDLE } }),
+                  h('span', { className: 'md-cardtitle' }, t('filterHistory')),
+                  h('span', { className: 'md-count' }, String(historyItems.length)),
+                ),
+                historyItems.map((item) => rowFor(item, true)),
+              ),
+            )
+          }
+
+          for (const group of statusFilter === 'history' ? [] : visibleGroups) {
             const head = group.owner
             const headClickable = Boolean(head && head.jump)
             const headWaiting = Boolean(head?.waitingOnMe)
@@ -1125,7 +1160,7 @@ window.__ModuleLoader__.load({
                     ? h('span', { className: 'md-summary md-headsummary' }, String(head.summary))
                     : null,
                   headStatus ? h('span', { className: 'md-scope' }, headStatus) : null,
-                  head && head.needsReview
+                  head && head.needsReview && !head.pinned
                     ? h(
                         'button',
                         {
@@ -1274,289 +1309,45 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function islandFor(locale) {
-      return function DeskIsland(props) {
+    function bridgeFor() {
+      return function DeskBridge(props) {
         const ctx = props && props.ctx
-        const [, bump] = React.useState(0)
-        React.useEffect(() => {
-          const off = locale.subscribe(() => bump((value) => value + 1))
-          let onFocus
-          let onBlur
-          if (
-            typeof document !== 'undefined' &&
-            document.documentElement &&
-            typeof window !== 'undefined' &&
-            typeof window.addEventListener === 'function'
-          ) {
-            const root = document.documentElement
-            onFocus = () => {
-              root.classList.remove('dsh-desk-blurred')
-              refreshRef.current?.()
-            }
-            onBlur = () => root.classList.add('dsh-desk-blurred')
-            if (typeof document.hasFocus === 'function' && !document.hasFocus()) root.classList.add('dsh-desk-blurred')
-            window.addEventListener('focus', onFocus)
-            window.addEventListener('blur', onBlur)
-          }
-          return () => {
-            off?.()
-            if (onFocus) window.removeEventListener('focus', onFocus)
-            if (onBlur) window.removeEventListener('blur', onBlur)
-          }
-        }, [])
-        const [expanded, setExpanded] = React.useState(false)
-        const [hovered, setHovered] = React.useState(false)
+        const [state, refresh] = useDesk(2500)
+        const handledAt = React.useRef(0)
         const refreshRef = React.useRef(null)
-        const hoverTimer = React.useRef(null)
-        const clearHoverTimer = () => {
-          if (hoverTimer.current) {
-            clearTimeout(hoverTimer.current)
-            hoverTimer.current = null
-          }
-        }
-        React.useEffect(() => clearHoverTimer, [])
-        const [state, refresh] = useDesk(expanded ? POLL_MS : 4000)
         refreshRef.current = refresh
-        const rootRef = React.useRef(null)
-        const lastOpenRequest = React.useRef(0)
-        const t = locale.bind(NS)
 
         React.useEffect(() => {
-          const at = state.data?.deskRequestAt
-          if (typeof at !== 'number' || at <= lastOpenRequest.current) return
-          lastOpenRequest.current = at
-          try {
-            const layout = ctx && typeof ctx.get === 'function' ? ctx.get('layout') : undefined
-            if (layout && typeof layout.selectPanel === 'function') layout.selectPanel('localdesk')
-          } catch {}
-        }, [state.data?.deskRequestAt])
+          if (typeof document === 'undefined' || typeof window === 'undefined') return undefined
+          const onFocus = () => refreshRef.current?.()
+          window.addEventListener('focus', onFocus)
+          return () => window.removeEventListener('focus', onFocus)
+        }, [])
 
         React.useEffect(() => {
-          if (!expanded) return
-          const close = () => setExpanded(false)
-          const onPointer = (event) => {
-            if (rootRef.current && !rootRef.current.contains(event.target)) close()
-          }
-          const onKey = (event) => {
-            if (event.key === 'Escape') close()
-          }
-          document.addEventListener('mousedown', onPointer)
-          document.addEventListener('keydown', onKey)
-          return () => {
-            document.removeEventListener('mousedown', onPointer)
-            document.removeEventListener('keydown', onKey)
-          }
-        }, [expanded])
-
-        const data = state.data
-        const stats = data?.stats ?? {}
-        const sources = Array.isArray(data?.sources) ? data.sources : []
-        const sections = Array.isArray(data?.sections) ? data.sections : []
-        const total = stats.items ?? 0
-        const activeTotal = sections.reduce(
-          (count, section) => count + (section.items ?? []).filter((item) => !item.snoozed).length,
-          0,
-        )
-        const staleHost =
-          typeof data?.version === 'string' && data.version.length > 0 && data.version !== VERSION
-        const failedSource = sources.find((source) => source.health?.error)
-        const failed = state.status === 'failed' || Boolean(failedSource)
-        const failing = failed || staleHost
-        if (activeTotal === 0 && !failing) return null
-
-        const flag = staleHost
-          ? t('islandStaleFlag')
-          : failedSource
-            ? `${t('islandSourceFlag')} · ${failedSource.id}`
-            : failed
-              ? t('islandSourceFlag')
-              : ''
-        const pillTitle = staleHost
-          ? `${t('hostStale')} · v${data?.version ?? '?'} → v${VERSION}`
-          : flag || t('islandTitle')
-
-        const openDesk = () => {
-          setExpanded(false)
+          const request = state.data?.openRequest
+          if (!request || typeof request.at !== 'number') return
+          let seen = handledAt.current
           try {
-            const layout = ctx && typeof ctx.get === 'function' ? ctx.get('layout') : undefined
-            if (layout && typeof layout.selectPanel === 'function') layout.selectPanel('localdesk')
+            seen = Math.max(seen, Number(window.localStorage.getItem('dsh-localdesk:open-request') || 0) || 0)
           } catch {}
-        }
+          if (request.at <= seen) return
+          handledAt.current = request.at
+          try {
+            window.localStorage.setItem('dsh-localdesk:open-request', String(request.at))
+          } catch {}
+          try {
+            if (request.type === 'open-session' && typeof request.sessionId === 'string') {
+              const ui = ctx && typeof ctx.get === 'function' ? ctx.get('uiWorkspace') : undefined
+              if (ui && typeof ui.openSession === 'function') ui.openSession(request.sessionId)
+            } else if (request.type === 'open-desk') {
+              const layout = ctx && typeof ctx.get === 'function' ? ctx.get('layout') : undefined
+              if (layout && typeof layout.selectPanel === 'function') layout.selectPanel('localdesk')
+            }
+          } catch {}
+        }, [state.data?.openRequest?.at])
 
-        const items = []
-        for (const section of sections) for (const item of section.items ?? []) if (!item.snoozed) items.push(item)
-        const rankOf = (item) =>
-          item.pinned
-            ? 0
-            : item.status === 'waiting'
-              ? 1
-              : item.needsReview
-                ? item.reviewRank === 0
-                  ? 2
-                  : 3
-                : item.status === 'running'
-                  ? 4
-                  : item.status === 'changed'
-                    ? 5
-                    : 6
-        const groupMap = new Map()
-        const groups = []
-        for (const item of items) {
-          const key = item.ownerId || item.id
-          let group = groupMap.get(key)
-          if (!group) {
-            group = { id: key, title: item.ownerTitle || item.title, owner: null, items: [], changedAt: 0 }
-            groupMap.set(key, group)
-            groups.push(group)
-          }
-          group.items.push(item)
-          if (item.id === key) group.owner = item
-          group.changedAt = Math.max(group.changedAt, item.changedAt ?? 0)
-        }
-        groups.sort((a, b) => {
-          const ra = Math.min(...a.items.map(rankOf))
-          const rb = Math.min(...b.items.map(rankOf))
-          if (ra !== rb) return ra - rb
-          return b.changedAt - a.changedAt
-        })
-        const top = groups.slice(0, 5)
-
-        const metrics = []
-        if (stats.waiting) metrics.push(['wait', stats.waiting])
-        if (stats.review) metrics.push(['review', stats.review])
-        if (stats.executing) metrics.push(['run', stats.executing])
-        if (metrics.length === 0 && stats.changed) metrics.push(['changed', stats.changed])
-        if (metrics.length === 0) metrics.push(['total', activeTotal])
-
-        const metricLabel = (key) =>
-          key === 'review'
-            ? t('islandReview')
-            : key === 'run'
-            ? t('islandRun')
-            : key === 'wait'
-              ? t('islandWait')
-              : key === 'changed'
-                ? t('islandChanged')
-                : t('statItems')
-
-        const pill = h(
-          'button',
-          {
-            className: 'mi-pill',
-            type: 'button',
-            'aria-expanded': expanded,
-            title: pillTitle,
-            onClick: () => {
-              clearHoverTimer()
-              setHovered(false)
-              setExpanded((value) => !value)
-            },
-            onMouseEnter: () => {
-              if (expanded) return
-              clearHoverTimer()
-              hoverTimer.current = setTimeout(() => setHovered(true), 120)
-            },
-            onMouseLeave: () => {
-              clearHoverTimer()
-              setHovered(false)
-            },
-          },
-          h('span', { className: 'mi-dot' + (failed ? ' mi-dot--error' : staleHost ? ' mi-dot--warn' : '') }),
-          metrics.map(([key, value], index) => [
-            index > 0 ? h('span', { className: 'mi-sep', key: 'sep:' + key }) : null,
-            h(
-              'span',
-              { className: 'mi-metric mi-metric--' + key, key: 'metric:' + key },
-              h('span', { className: 'mi-num' }, String(value)),
-              h('span', { className: 'mi-label' }, metricLabel(key)),
-            ),
-          ]),
-          flag
-            ? h('span', { className: 'mi-flag' + (failed ? ' mi-flag--error' : ''), key: 'flag' }, flag)
-            : null,
-        )
-
-        const previewGroup = top[0]
-        const previewItem = previewGroup ? previewGroup.owner || previewGroup.items[0] : null
-        const previewLine = [
-          stats.review ? `${stats.review} ${t('islandReview')}` : '',
-          stats.executing ? `${stats.executing} ${t('islandRun')}` : '',
-          stats.waiting ? `${stats.waiting} ${t('islandWait')}` : '',
-        ]
-          .filter(Boolean)
-          .join(' · ')
-        const preview =
-          !expanded && hovered
-            ? h(
-                'div',
-                { className: 'mi-preview', role: 'status' },
-                previewLine ? h('div', { className: 'mi-previewline' }, previewLine) : null,
-                previewItem
-                  ? h(
-                      'div',
-                      { className: 'mi-previewrow' },
-                      h('span', { className: 'mi-dot', style: { background: toneOf(previewItem.status) } }),
-                      h('span', { className: 'mi-previewtitle' }, String(previewGroup?.title ?? previewItem.title ?? '')),
-                      h('span', { className: 'mi-previewstatus' }, statusTextLabel(t, previewItem.statusText) || statusLabel(t, previewItem.status)),
-                    )
-                  : h('div', { className: 'mi-previewhint' }, t('islandEmpty')),
-                h('div', { className: 'mi-previewhint' }, t('islandPreviewHint')),
-              )
-            : null
-
-        const card = expanded
-          ? h(
-              'div',
-              { className: 'mi-card', role: 'region', 'aria-label': t('islandTitle') },
-              h(
-                'div',
-                { className: 'mi-head' },
-                h('span', { className: 'mi-title' }, t('islandTitle')),
-                h('span', { className: 'mi-total' }, String(total)),
-              ),
-              top.length === 0
-                ? h('div', { className: 'mi-empty' }, t('islandEmpty'))
-                : top.map((group) => {
-                    const target = group.owner || group.items[0]
-                    const status = group.items.some((item) => item.needsReview)
-                      ? 'waiting'
-                      : group.items.some((item) => item.status === 'running')
-                        ? 'running'
-                        : group.items[0]?.status
-                    return h(
-                      'button',
-                      {
-                        className: 'mi-row',
-                        type: 'button',
-                        key: group.id,
-                        title: group.title,
-                        onClick: () => {
-                          setExpanded(false)
-                          activateItem(ctx, target)
-                        },
-                      },
-                      h('span', { className: 'mi-dot', style: { background: toneOf(status) } }),
-                      h('span', { className: 'mi-rowtitle' }, String(group.title ?? '')),
-                      h('span', { className: 'mi-rowmeta' }, `${group.items.length} ${t('groupItems')}`),
-                    )
-                  }),
-              h(
-                'div',
-                { className: 'mi-foot' },
-                h('button', { className: 'mi-open', type: 'button', onClick: openDesk }, t('islandOpen')),
-                h('span', { className: 'mi-hint' }, t('islandHint')),
-              ),
-            )
-          : null
-
-        return h(
-          'div',
-          { className: 'mi-wrap', ref: rootRef },
-          h('style', null, CSS),
-          pill,
-          preview,
-          card,
-        )
+        return null
       }
     }
 
@@ -1610,7 +1401,7 @@ window.__ModuleLoader__.load({
         )
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: 'localdesk' }, Panel))
         ctx.slots.inject('shell.overlay', () =>
-          ctx.slots.register({ name: 'shell.overlay', id: 'localdesk-island', order: 5 }, wrap(islandFor(ctx.locale))),
+          ctx.slots.register({ name: 'shell.overlay', id: 'localdesk-bridge', order: 5 }, wrap(bridgeFor())),
         )
       },
     }
