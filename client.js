@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
     const NS = 'dsh-localdesk'
-    const VERSION = '0.14.0'
+    const VERSION = '0.14.1'
     const POLL_MS = 2500
 
     const EN = {
@@ -57,7 +57,6 @@ window.__ModuleLoader__.load({
       sourceCodex: 'Codex',
       sourceAntigravity: 'Antigravity',
       sourceClaude: 'Claude Code',
-      sourceKim: 'Kim',
       sourceKim: 'Kim',
       sourceMyFlicker: 'MyFlicker',
       sourceWechat: 'WeChat',
@@ -486,6 +485,7 @@ window.__ModuleLoader__.load({
       return function DeskPanel(props) {
         const ctx = props && props.ctx
         const [, bump] = React.useState(0)
+        const refreshRef = React.useRef(null)
         React.useEffect(() => {
           const off = locale.subscribe(() => bump((value) => value + 1))
           let onFocus
@@ -514,6 +514,7 @@ window.__ModuleLoader__.load({
         }, [])
         const t = locale.bind(NS)
         const [state, refresh] = useDesk()
+        refreshRef.current = refresh
         const [notice, setNotice] = React.useState('')
         const [query, setQuery] = React.useState('')
         const [statusFilter, setStatusFilter] = React.useState('all')

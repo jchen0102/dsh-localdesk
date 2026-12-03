@@ -26,7 +26,7 @@ export const name = 'dsh-localdesk'
 
 export const inject = ['webServer', 'connection', 'agents']
 
-const VERSION = '0.14.0'
+const VERSION = '0.14.1'
 const ROUTE = '/dsh-localdesk'
 const STATE_PATH = `${ROUTE}/state`
 const OPEN_PATH = `${ROUTE}/open`
@@ -1103,8 +1103,8 @@ function sourceList(ctx) {
     },
     {
       id: 'antigravity',
-      kind: 'agent',
-      scope: 'process',
+      kind: 'harness',
+      scope: 'machine',
       titleKey: 'sourceAntigravity',
       depth: 'L1',
       optional: true,
@@ -1116,8 +1116,8 @@ function sourceList(ctx) {
     },
     {
       id: 'claude',
-      kind: 'comms',
-      scope: 'process',
+      kind: 'harness',
+      scope: 'machine',
       titleKey: 'sourceClaude',
       depth: 'L1',
       optional: true,
@@ -1130,7 +1130,7 @@ function sourceList(ctx) {
     {
       id: 'kim',
       kind: 'comms',
-      scope: 'process',
+      scope: 'machine',
       titleKey: 'sourceKim',
       depth: 'L1',
       optional: true,
@@ -1333,12 +1333,17 @@ function withTimeout(promise, ms, label) {
 
 let stateFlight
 
+function invalidateState() {
+  stateFlight = null
+}
+
 async function readState(ctx) {
   if (stateFlight) return stateFlight
-  stateFlight = readStateInner(ctx).finally(() => {
-    stateFlight = null
+  const flight = readStateInner(ctx).finally(() => {
+    if (stateFlight === flight) stateFlight = null
   })
-  return stateFlight
+  stateFlight = flight
+  return flight
 }
 
 async function readStateInner(ctx) {
@@ -1651,6 +1656,7 @@ export function apply(ctx) {
               if (typeof body?.enabled !== 'boolean') return sendJson(res, 400, { error: 'invalid enabled' })
               sourceSettings = { ...sourceSettings, [source]: body.enabled }
               saveSourceSettings()
+              invalidateState()
               return sendJson(res, 200, { ok: true, sources: sourceSettings })
             }
             if (path === REVIEW_PATH) {
@@ -1662,18 +1668,21 @@ export function apply(ctx) {
                 return sendJson(res, 400, { error: 'invalid body' })
               }
               if (body?.all === true) {
+                invalidateState()
                 const state = await readState(ctx)
                 const at = Date.now()
                 for (const section of state.sections) {
                   for (const item of section.items) if (item.needsReview) reviewState.items[item.id] = at
                 }
                 saveReviewState()
+                invalidateState()
                 return sendJson(res, 200, { ok: true, reviewed: at })
               }
               const id = String(body?.id ?? '')
               if (!id) return sendJson(res, 400, { error: 'invalid id' })
               reviewState.items[id] = Date.now()
               saveReviewState()
+              invalidateState()
               return sendJson(res, 200, { ok: true })
             }
             if (path === OPEN_PATH) {

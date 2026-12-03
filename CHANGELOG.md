@@ -2,6 +2,24 @@
 
 All notable changes to this package. Format follows [Keep a Changelog](https://keepachangelog.com/), versions follow SemVer.
 
+## 0.14.1 - 2026-12-02
+
+### Fixed
+
+- `DeskPanel` now declares and syncs `refreshRef`; focusing the desk window no longer throws `ReferenceError` and refreshes immediately.
+- The external capsule's dot is amber when anything needs review or is waiting on you (Kim unread and similar), not only when executing.
+- Settings and review writes invalidate an in-flight state scan, so an immediate `GET /state` after a write cannot return the pre-write snapshot.
+- Source metadata: Antigravity and Claude Code are `harness` / `machine`; Kim is `machine` scoped.
+- Removed a duplicate `sourceKim` key in the English dictionary.
+
+### Tests
+
+- Added regressions for the desk focus callback, the `changed` status label, MyFlicker/Kim labels, and a concurrent settings-write/state-read check (116 checks).
+
+### Changed
+
+- README install notes now point at the published `0.14.1`; CHANGELOG is strictly newest-first; `assets/hero.png` shows the current task-grouped desk.
+
 ## 0.14.0 - 2026-12-02
 
 ### Changed
@@ -16,62 +34,122 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 
 - Four confirmed bugs: Antigravity app open, the missing `changed` label, group/row kind labels, and `undefined` snapshot ids.
 
-## 0.4.1 - 2026-11-23
-
-### Added
-
-- `GET /dsh-mydesk/state` carries the Host version, and the desk warns when the Host half is older than the loaded page, telling the user to restart DSH. This covers the case where a client update lands but the Host module is still the previous generation.
+## 0.13.1 - 2026-12-02
 
 ### Fixed
 
-- The "+N not shown" line no longer appears while a filter is active; the hidden count refers to rows the filter never evaluated.
+- Antigravity rows can open the app again: `Antigravity` is now in the fixed app allowlist (it is not process-scanned).
+- `changed` rows show "有变动" instead of "未知"; the status label had no `changed` branch.
+- Group headers and row kind chips no longer fall back to "条目": `workspace`, `project`, `machine` and `kim` have labels, and MyFlicker rows say "MyFlicker" instead of "会话".
+- The desktop snapshot uses `item.id`; it no longer writes `source:kind:undefined` ids.
 
-## 0.4.2 - 2026-11-24
-
-### Changed
-
-- Renamed the package from `dsh-mydesk` to `dsh-localdesk`: the old name was published to npm by another author before this package could claim it. Routes moved to `/dsh-localdesk/*`, slot ids to `localdesk` / `localdesk-island`, and the test seam to `DSH_LOCALDESK_HOME`. Display name ("My desk" / 「我的工作台」) is unchanged.
-
-## 0.4.3 - 2026-11-24
+## 0.13.0 - 2026-12-02
 
 ### Changed
 
-- Added `repository`, `homepage`, and `bugs` metadata so the npm page links to the source.
-- README now carries a real window screenshot of the desk header (`assets/hero.png`); the PNG is included in the published package.
-- Island: metric labels are full words ("运行中" / "有变动") instead of abbreviations, hovering shows a small preview with the counts and the most relevant row, and decorative animations (sheen, breathing dot, gradients) are gone. The desk keeps the native DSH surface with a hover accent on rows.
+- MyFlicker sessions now use the first real user message as their title (system reminders stripped) and group under their workspace. Only sessions from the last seven days are considered, and each workspace keeps at most eight idle sessions.
+- Codex and Claude Code sessions group under their project (`cwd`) instead of appearing as separate top-level tasks.
 
-## 0.4.4 - 2026-11-24
-
-### Added
-
-- MyFlicker source: reads `~/.myflicker/sessions/*` (workspace name, last activity, Claude transcript timestamps) and shows one row per session. A session is `running` while MyFlicker is open and the session changed in the last three minutes. Clicking a row opens MyFlicker through the existing allowlist.
-- The source is optional: machines without MyFlicker simply see no section instead of an error.
-
-## 0.4.5 - 2026-11-30
-
-### Added
-
-- Auto-discovery source: scans `~/Library/Application Support`, keeps up to six directories whose files changed in the last six hours, and lists the app name and newest activity. Known apps (discovery excludes browsers, editors, and the sources above) are skipped; only directory names and mtimes are read, never file contents. Discovered rows have no jump.
-
-## 0.5.0 - 2026-11-30
-
-### Added
-
-- Desktop island helper for macOS (`helper/`): a borderless always-on-top pill that shows the same counts outside the DSH window, expands to the top five rows, opens the app for app rows and DSH otherwise. It hides itself when DSH is frontmost (the in-page island takes over) or when the snapshot stops arriving, and installs as a LaunchAgent with `helper/install.sh`.
-- The Host writes `~/Library/Application Support/dsh-localdesk/status.json` every three seconds (atomic rename, mode 0600, only its own cache directory) for the helper to read.
-- The published package now includes the helper sources and scripts.
-- Right-click menu: hide for an hour, show now, or quit until the next login; crashes restart automatically (`KeepAlive` on unsuccessful exit).
-
-## 0.6.0 - 2026-11-30
-
-### Added
-
-- Kim unread source: every 60 seconds the Host runs `mycli kim sessions` (read-only, session metadata only: title, unread count, last activity) and lists conversations with unread messages as `waiting`. Failures degrade silently; no message content, history, or raw database access. Source disabled unless mycli exists.
-- Per-source switches in the panel (`Sources`): enable or disable codex, kim, myflicker, wechat, files, discovered and process; DSH stays on. Choices persist in `~/Library/Application Support/dsh-localdesk/settings.json` (0600) and apply without restarting the plugin.
+## 0.12.3 - 2026-12-02
 
 ### Fixed
 
-- The desktop snapshot now sorts running items first instead of emitting the first 24 rows in section order.
+- Antigravity's live summaries DB is WAL-locked, so direct sqlite3 reads started failing. The Host now copies the DB (mode 0600), queries the copy, and deletes it immediately.
+
+## 0.12.2 - 2026-12-02
+
+### Fixed
+
+- Antigravity conversations without a title are no longer listed as `Antigravity <id>` rows. Only titled conversations and a running untitled conversation are shown; 83 of the 86 local summaries had empty titles, which flooded the desk with opaque rows.
+
+## 0.12.1 - 2026-12-01
+
+### Changed
+
+- The island card follows the same task grouping: it shows up to five owning tasks with an item count instead of raw job/command rows, and clicking a group opens its session or conversation.
+
+## 0.12.0 - 2026-12-01
+
+### Changed
+
+- The desk is grouped by the task each row belongs to instead of by source. DSH jobs, goals, team tasks and schedules sit under their Session (header shows the Session's goal/objective); Codex, Antigravity, Claude Code, MyFlicker, Kim and WeChat conversations are their own task; files and processes fall into a "This machine" group. Each row carries a kind chip, and the task header is clickable when it has a target.
+
+## 0.11.3 - 2026-12-01
+
+### Changed
+
+- Background job titles are extracted from the command instead of copying the whole shell string: a leading `cd … &&` is stripped, and a `for`/`while` loop is reduced to its last tool invocation (for example `npm publish`).
+
+## 0.11.2 - 2026-12-01
+
+### Changed
+
+- Review affordance is explicit: rows that need review carry a "To review" badge, a brand left edge and tint, and a labelled "✓ Seen" pill instead of a small unlabelled circle. The bulk "Mark all reviewed" button is highlighted too.
+
+## 0.11.1 - 2026-12-01
+
+### Fixed
+
+- Done/failed items without a completion timestamp no longer stay in the review queue forever (team tasks and ended schedules hit this). The review window requires a timestamp.
+
+## 0.11.0 - 2026-12-01
+
+### Added
+
+- Claude Code source: reads `~/.claude/projects/**/*.jsonl` heads for the first user message, cwd and session id; recent writes (<3 min) are running, otherwise idle; no jump.
+- Harness coverage in the Sources panel: DSH, Codex, Antigravity, Claude Code, MyFlicker and Cursor are listed with detected / adapted / enabled state, so "all harnesses" is visible instead of implied.
+
+### Removed
+
+- The generic Application Support discovery source. It could only prove that an app wrote a file, not that it had a task, and it duplicated dedicated sources. Chat sources (Kim, WeChat) stay enabled and opt-out through the existing switches.
+
+## 0.10.0 - 2026-12-01
+
+### Added
+
+- Antigravity source: reads `~/.gemini/antigravity/conversation_summaries.db` read-only (sqlite3, fixed query) and lists the 24 most recent conversations with title, workspace, step count and status. `CASCADE_RUN_STATUS_RUNNING` maps to running; idle conversations stay idle and do not enter the review queue. Clicking a row opens Antigravity.
+- Antigravity is excluded from the shallow app-discovery source so it no longer appears twice.
+
+## 0.9.0 - 2026-12-01
+
+### Changed
+
+- The external island is now a pill only. Clicking it writes an open-desk request and activates DSH; the in-page island picks the request up on its next poll and switches the desk panel to `localdesk`. There is no second card outside the window, so the two islands can never present two different designs.
+- The collapsed in-page island polls every four seconds so the hand-off is quick.
+
+## 0.8.3 - 2026-12-01
+
+### Changed
+
+- The desktop card uses the in-page card's exact metrics: 380 px, 12 px radius, 38 px header, 34 px rows, 44 px footer, 13 px titles, 11 px kind labels. It now paints with an explicit near-white fill and light hairlines instead of the system separator color, so it no longer looks like a darker, boxier control.
+- The helper stays on the primary display (`NSScreen.screens.first`) instead of following whichever screen is main.
+
+## 0.8.2 - 2026-12-01
+
+### Changed
+
+- The desktop helper card now follows the in-page island's exact card spec: 380 px, 12 px radius, 33 px header, 30 px rows with separators, 12.5 px titles, kind labels, and a 40 px footer with the same button. Esc also collapses it (the helper becomes key while open).
+
+## 0.8.1 - 2026-11-30
+
+### Changed
+
+- Only one island is visible: the in-page island hides when the DSH window loses focus, and the desktop helper hides when DSH is frontmost. Switching apps hands the island over instead of showing both.
+- The desktop helper expands into the same compact card as the in-page island (380 px, single column, five rows, "Open desk" footer) instead of a full-width panel; dragging is removed so it stays top-center.
+
+## 0.8.0 - 2026-11-30
+
+### Changed
+
+- Titles are identifiable: DSH sessions use the active goal's objective (or `label · HH:mm`), Codex sessions use the first user message (or `label · time`), MyFlicker sessions carry a time suffix. The duplicated `vibecoding` / `jason` rows are gone.
+- Review queue starts clean: only completed/failed items from the last 72 hours and after the first install count; historical completions are treated as already seen. `reviewed.json` now carries `baselineAt`.
+- Stats are split: **To review / Executing / Waiting on me / Apps open**. Executing excludes the process source, so open apps no longer inflate the number. The desktop island and panel follow the same four counts.
+
+## 0.7.1 - 2026-11-30
+
+### Fixed
+
+- Stop watching Kim's data directory from the app-data source: reading Kim through `mycli` updates its DB/WAL mtimes, which made our own polling look like a Kim change. Kim now surfaces only through its unread source.
 
 ## 0.7.0 - 2026-11-30
 
@@ -85,129 +163,62 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 - The "changed" stat now counts rows whose status is changed, so the number matches the visible rows.
 - Sessions without a live id no longer produce a `dsh:session:undefined` row.
 
-## 0.7.1 - 2026-11-30
-
-### Fixed
-
-- Stop watching Kim's data directory from the app-data source: reading Kim through `mycli` updates its DB/WAL mtimes, which made our own polling look like a Kim change. Kim now surfaces only through its unread source.
-
-## 0.8.0 - 2026-11-30
-
-### Changed
-
-- Titles are identifiable: DSH sessions use the active goal's objective (or `label · HH:mm`), Codex sessions use the first user message (or `label · time`), MyFlicker sessions carry a time suffix. The duplicated `vibecoding` / `jason` rows are gone.
-- Review queue starts clean: only completed/failed items from the last 72 hours and after the first install count; historical completions are treated as already seen. `reviewed.json` now carries `baselineAt`.
-- Stats are split: **To review / Executing / Waiting on me / Apps open**. Executing excludes the process source, so open apps no longer inflate the number. The desktop island and panel follow the same four counts.
-
-## 0.8.1 - 2026-11-30
-
-### Changed
-
-- Only one island is visible: the in-page island hides when the DSH window loses focus, and the desktop helper hides when DSH is frontmost. Switching apps hands the island over instead of showing both.
-- The desktop helper expands into the same compact card as the in-page island (380 px, single column, five rows, "Open desk" footer) instead of a full-width panel; dragging is removed so it stays top-center.
-
-## 0.8.2 - 2026-12-01
-
-### Changed
-
-- The desktop helper card now follows the in-page island's exact card spec: 380 px, 12 px radius, 33 px header, 30 px rows with separators, 12.5 px titles, kind labels, and a 40 px footer with the same button. Esc also collapses it (the helper becomes key while open).
-
-## 0.8.3 - 2026-12-01
-
-### Changed
-
-- The desktop card uses the in-page card's exact metrics: 380 px, 12 px radius, 38 px header, 34 px rows, 44 px footer, 13 px titles, 11 px kind labels. It now paints with an explicit near-white fill and light hairlines instead of the system separator color, so it no longer looks like a darker, boxier control.
-- The helper stays on the primary display (`NSScreen.screens.first`) instead of following whichever screen is main.
-
-## 0.9.0 - 2026-12-01
-
-### Changed
-
-- The external island is now a pill only. Clicking it writes an open-desk request and activates DSH; the in-page island picks the request up on its next poll and switches the desk panel to `localdesk`. There is no second card outside the window, so the two islands can never present two different designs.
-- The collapsed in-page island polls every four seconds so the hand-off is quick.
-
-## 0.10.0 - 2026-12-01
+## 0.6.0 - 2026-11-30
 
 ### Added
 
-- Antigravity source: reads `~/.gemini/antigravity/conversation_summaries.db` read-only (sqlite3, fixed query) and lists the 24 most recent conversations with title, workspace, step count and status. `CASCADE_RUN_STATUS_RUNNING` maps to running; idle conversations stay idle and do not enter the review queue. Clicking a row opens Antigravity.
-- Antigravity is excluded from the shallow app-discovery source so it no longer appears twice.
+- Kim unread source: every 60 seconds the Host runs `mycli kim sessions` (read-only, session metadata only: title, unread count, last activity) and lists conversations with unread messages as `waiting`. Failures degrade silently; no message content, history, or raw database access. Source disabled unless mycli exists.
+- Per-source switches in the panel (`Sources`): enable or disable codex, kim, myflicker, wechat, files, discovered and process; DSH stays on. Choices persist in `~/Library/Application Support/dsh-localdesk/settings.json` (0600) and apply without restarting the plugin.
 
-## 0.11.0 - 2026-12-01
+### Fixed
+
+- The desktop snapshot now sorts running items first instead of emitting the first 24 rows in section order.
+
+## 0.5.0 - 2026-11-30
 
 ### Added
 
-- Claude Code source: reads `~/.claude/projects/**/*.jsonl` heads for the first user message, cwd and session id; recent writes (<3 min) are running, otherwise idle; no jump.
-- Harness coverage in the Sources panel: DSH, Codex, Antigravity, Claude Code, MyFlicker and Cursor are listed with detected / adapted / enabled state, so "all harnesses" is visible instead of implied.
+- Desktop island helper for macOS (`helper/`): a borderless always-on-top pill that shows the same counts outside the DSH window, expands to the top five rows, opens the app for app rows and DSH otherwise. It hides itself when DSH is frontmost (the in-page island takes over) or when the snapshot stops arriving, and installs as a LaunchAgent with `helper/install.sh`.
+- The Host writes `~/Library/Application Support/dsh-localdesk/status.json` every three seconds (atomic rename, mode 0600, only its own cache directory) for the helper to read.
+- The published package now includes the helper sources and scripts.
+- Right-click menu: hide for an hour, show now, or quit until the next login; crashes restart automatically (`KeepAlive` on unsuccessful exit).
 
-### Removed
+## 0.4.5 - 2026-11-30
 
-- The generic Application Support discovery source. It could only prove that an app wrote a file, not that it had a task, and it duplicated dedicated sources. Chat sources (Kim, WeChat) stay enabled and opt-out through the existing switches.
+### Added
 
-## 0.11.1 - 2026-12-01
+- Auto-discovery source: scans `~/Library/Application Support`, keeps up to six directories whose files changed in the last six hours, and lists the app name and newest activity. Known apps (discovery excludes browsers, editors, and the sources above) are skipped; only directory names and mtimes are read, never file contents. Discovered rows have no jump.
 
-### Fixed
+## 0.4.4 - 2026-11-24
 
-- Done/failed items without a completion timestamp no longer stay in the review queue forever (team tasks and ended schedules hit this). The review window requires a timestamp.
+### Added
 
-## 0.11.2 - 2026-12-01
+- MyFlicker source: reads `~/.myflicker/sessions/*` (workspace name, last activity, Claude transcript timestamps) and shows one row per session. A session is `running` while MyFlicker is open and the session changed in the last three minutes. Clicking a row opens MyFlicker through the existing allowlist.
+- The source is optional: machines without MyFlicker simply see no section instead of an error.
 
-### Changed
-
-- Review affordance is explicit: rows that need review carry a "To review" badge, a brand left edge and tint, and a labelled "✓ Seen" pill instead of a small unlabelled circle. The bulk "Mark all reviewed" button is highlighted too.
-
-## 0.11.3 - 2026-12-01
-
-### Changed
-
-- Background job titles are extracted from the command instead of copying the whole shell string: a leading `cd … &&` is stripped, and a `for`/`while` loop is reduced to its last tool invocation (for example `npm publish`).
-
-## 0.12.0 - 2026-12-01
+## 0.4.3 - 2026-11-24
 
 ### Changed
 
-- The desk is grouped by the task each row belongs to instead of by source. DSH jobs, goals, team tasks and schedules sit under their Session (header shows the Session's goal/objective); Codex, Antigravity, Claude Code, MyFlicker, Kim and WeChat conversations are their own task; files and processes fall into a "This machine" group. Each row carries a kind chip, and the task header is clickable when it has a target.
+- Added `repository`, `homepage`, and `bugs` metadata so the npm page links to the source.
+- README now carries a real window screenshot of the desk header (`assets/hero.png`); the PNG is included in the published package.
+- Island: metric labels are full words ("运行中" / "有变动") instead of abbreviations, hovering shows a small preview with the counts and the most relevant row, and decorative animations (sheen, breathing dot, gradients) are gone. The desk keeps the native DSH surface with a hover accent on rows.
 
-## 0.12.1 - 2026-12-01
-
-### Changed
-
-- The island card follows the same task grouping: it shows up to five owning tasks with an item count instead of raw job/command rows, and clicking a group opens its session or conversation.
-
-## 0.12.2 - 2026-12-02
-
-### Fixed
-
-- Antigravity conversations without a title are no longer listed as `Antigravity <id>` rows. Only titled conversations and a running untitled conversation are shown; 83 of the 86 local summaries had empty titles, which flooded the desk with opaque rows.
-
-## 0.12.3 - 2026-12-02
-
-### Fixed
-
-- Antigravity's live summaries DB is WAL-locked, so direct sqlite3 reads started failing. The Host now copies the DB (mode 0600), queries the copy, and deletes it immediately.
-
-## 0.13.0 - 2026-12-02
+## 0.4.2 - 2026-11-24
 
 ### Changed
 
-- MyFlicker sessions now use the first real user message as their title (system reminders stripped) and group under their workspace. Only sessions from the last seven days are considered, and each workspace keeps at most eight idle sessions.
-- Codex and Claude Code sessions group under their project (`cwd`) instead of appearing as separate top-level tasks.
+- Renamed the package from `dsh-mydesk` to `dsh-localdesk`: the old name was published to npm by another author before this package could claim it. Routes moved to `/dsh-localdesk/*`, slot ids to `localdesk` / `localdesk-island`, and the test seam to `DSH_LOCALDESK_HOME`. Display name ("My desk" / 「我的工作台」) is unchanged.
 
-## 0.13.1 - 2026-12-02
+## 0.4.1 - 2026-11-23
 
-### Fixed
+### Added
 
-- Antigravity rows can open the app again: `Antigravity` is now in the fixed app allowlist (it is not process-scanned).
-- `changed` rows show "有变动" instead of "未知"; the status label had no `changed` branch.
-- Group headers and row kind chips no longer fall back to "条目": `workspace`, `project`, `machine` and `kim` have labels, and MyFlicker rows say "MyFlicker" instead of "会话".
-- The desktop snapshot uses `item.id`; it no longer writes `source:kind:undefined` ids.
-
-## Unreleased
+- `GET /dsh-mydesk/state` carries the Host version, and the desk warns when the Host half is older than the loaded page, telling the user to restart DSH. This covers the case where a client update lands but the Host module is still the previous generation.
 
 ### Fixed
 
-- The freshness label no longer claims "updated just now" after a failed refresh; it keeps the last successful read time, matching the stale banner.
-- The island pill labels its total when every item is idle, instead of showing a bare number.
+- The "+N not shown" line no longer appears while a filter is active; the hidden count refers to rows the filter never evaluated.
 
 ## 0.4.0 - 2026-11-23
 

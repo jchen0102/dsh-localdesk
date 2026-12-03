@@ -221,7 +221,9 @@ function makeSubprocess(options = {}) {
         stderr: undefined,
         control: undefined,
         collected: { stdout: { readFrom: () => ({ text: entry.text, nextOffset: entry.text.length, lossy: false }) } },
-        done: Promise.resolve({ exitCode: entry.code, signal: null }),
+        done: options.delayMs
+          ? new Promise((resolve) => setTimeout(() => resolve({ exitCode: entry.code, signal: null }), options.delayMs))
+          : Promise.resolve({ exitCode: entry.code, signal: null }),
         terminate() {},
         waitForExit: async () => true,
       }
@@ -426,9 +428,15 @@ console.log('\nReview route')
 const withReview = JSON.parse((await call(openRoute, makeReq('/dsh-localdesk/state'))).body)
 const reviewItem = withReview.sections.flatMap((section) => section.items).find((item) => item.needsReview)
 check('completed item needs review', Boolean(reviewItem), JSON.stringify(withReview.stats))
-const marked = await call(openRoute, makeReq('/dsh-localdesk/review', 'POST', JSON.stringify({ id: reviewItem?.id })))
+const reviewRaceHost = makeHostContext({ subprocess: { delayMs: 60 } })
+applyHost(reviewRaceHost.ctx)
+const reviewRaceRoute = reviewRaceHost.routes[0]
+const reviewPending = call(reviewRaceRoute, makeReq('/dsh-localdesk/state'))
+const marked = await call(reviewRaceRoute, makeReq('/dsh-localdesk/review', 'POST', JSON.stringify({ id: reviewItem?.id })))
 check('review mark accepted', marked.statusCode === 200, marked.body)
-const afterMark = JSON.parse((await call(openRoute, makeReq('/dsh-localdesk/state'))).body)
+const afterMark = JSON.parse((await call(reviewRaceRoute, makeReq('/dsh-localdesk/state'))).body)
+await reviewPending
+check('state after a review write is fresh', !afterMark.sections.flatMap((section) => section.items).some((item) => item.id === reviewItem?.id && item.needsReview))
 check('reviewed item leaves the queue', !afterMark.sections.flatMap((section) => section.items).some((item) => item.id === reviewItem?.id && item.needsReview))
 check('review count drops', afterMark.stats.review < withReview.stats.review, JSON.stringify({ before: withReview.stats.review, after: afterMark.stats.review }))
 const allMarked = await call(openRoute, makeReq('/dsh-localdesk/review', 'POST', JSON.stringify({ all: true })))
@@ -450,6 +458,20 @@ const dshOff = await call(openRoute, makeReq('/dsh-localdesk/settings', 'POST', 
 check('dsh cannot be disabled', dshOff.statusCode === 400, dshOff.body)
 const badSource = await call(openRoute, makeReq('/dsh-localdesk/settings', 'POST', JSON.stringify({ source: 'nope', enabled: true })))
 check('unknown source rejected', badSource.statusCode === 400, badSource.body)
+
+const raceHost = makeHostContext({ subprocess: { delayMs: 60 } })
+applyHost(raceHost.ctx)
+const raceRoute = raceHost.routes[0]
+const pendingRace = call(raceRoute, makeReq('/dsh-localdesk/state'))
+const raceOff = await call(raceRoute, makeReq('/dsh-localdesk/settings', 'POST', JSON.stringify({ source: 'antigravity', enabled: false })))
+const raceState = JSON.parse((await call(raceRoute, makeReq('/dsh-localdesk/state'))).body)
+check(
+  'state after a settings write is fresh',
+  raceOff.statusCode === 200 && raceState.settings?.sources?.antigravity === false,
+  JSON.stringify({ off: raceOff.statusCode, settings: raceState.settings }),
+)
+await pendingRace
+await call(raceRoute, makeReq('/dsh-localdesk/settings', 'POST', JSON.stringify({ source: 'antigravity', enabled: true })))
 
 const appBad = await call(openRoute, makeReq('/dsh-localdesk/open', 'POST', JSON.stringify({ kind: 'app', app: 'Terminal' })))
 check('unlisted app rejected', appBad.statusCode === 400, appBad.body)
@@ -486,6 +508,8 @@ globalThis.fetch = async (url, init) => {
 }
 
 const ReactState = { queue: [] }
+const effectFns = []
+const windowListeners = new Map()
 const ReactStub = {
   createElement(type, props, ...children) {
     const merged = props ? { ...props } : {}
@@ -497,7 +521,9 @@ const ReactStub = {
     const override = ReactState.queue.shift()
     return [override === undefined ? initial : override, () => {}]
   },
-  useEffect() {},
+  useEffect(fn) {
+    effectFns.push(fn)
+  },
   useCallback(fn) {
     return fn
   },
@@ -550,7 +576,18 @@ const slotCtx = {
 }
 
 let clientSpec
-globalThis.window = { __ModuleLoader__: { load(spec) { clientSpec = spec } } }
+globalThis.window = {
+  __ModuleLoader__: { load(spec) { clientSpec = spec } },
+  addEventListener(type, fn) { windowListeners.set(type, fn) },
+  removeEventListener(type) { windowListeners.delete(type) },
+  setTimeout() { return 0 },
+  clearTimeout() {},
+}
+globalThis.document = {
+  documentElement: { classList: { add() {}, remove() {} } },
+  hasFocus: () => true,
+  hidden: false,
+}
 await import(pathToFileURL(ROOT + 'client.js').href)
 check('client module registers itself', Boolean(clientSpec))
 check('client id matches package', clientSpec?.id === 'dsh-localdesk', clientSpec?.id)
@@ -620,9 +657,62 @@ function render(data, options = {}) {
   return element.type(element.props)
 }
 
+function exercisePanelFocus(data) {
+  ReactState.queue = [
+    undefined,
+    { status: 'ready', data, error: null, at: now },
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+  ]
+  effectFns.length = 0
+  windowListeners.clear()
+  const element = main.component({ ctx: slotCtx })
+  element.type(element.props)
+  const cleanups = []
+  for (const fn of effectFns) {
+    const cleanup = fn()
+    if (typeof cleanup === 'function') cleanups.push(cleanup)
+  }
+  const focus = windowListeners.get('focus')
+  let failure
+  try {
+    focus?.()
+  } catch (error) {
+    failure = error
+  }
+  for (const cleanup of cleanups) {
+    try { cleanup() } catch {}
+  }
+  return { hasFocus: typeof focus === 'function', failure }
+}
+
 const rendered = text(render(state))
 check('panel renders title', rendered.includes('我的工作台'), rendered.slice(0, 3).join('|'))
 check('no stale-host banner when versions match', !rendered.includes('Host 端版本比页面旧'))
+const focusResult = exercisePanelFocus(state)
+check('panel focus does not throw', focusResult.hasFocus && !focusResult.failure, String(focusResult.failure))
+
+const changedLineCount = rendered.filter((line) => line === '有变动').length
+check('changed rows render 有变动', changedLineCount >= 2 && !rendered.includes('未知'), JSON.stringify({ changedLineCount }))
+
+const kimItem = {
+  id: 'kim:kim:fixture',
+  source: 'kim',
+  kind: 'kim',
+  title: '张三',
+  status: 'waiting',
+  ownerId: 'kim:kim:fixture',
+  ownerTitle: '张三',
+  ownerKind: 'kim',
+  changedAt: now,
+  needsReview: false,
+}
+const kimRendered = text(render({ ...state, sections: [...state.sections, { id: 'kim:kim', source: 'kim', scope: 'machine', items: [kimItem] }] }))
+check('Kim unread label rendered', kimRendered.some((line) => line.includes('Kim 未读')), kimRendered.join('|'))
+check('MyFlicker row label rendered', rendered.some((line) => line.includes('MyFlicker')))
+
 const staleHostText = text(render({ ...state, version: '0.0.9' }))
 check('stale-host banner when versions differ', staleHostText.some((line) => line.includes('Host 端版本比页面旧') && line.includes('0.0.9')))
 check(

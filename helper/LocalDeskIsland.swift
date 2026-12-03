@@ -153,8 +153,9 @@ final class IslandView: NSView {
     private func drawCollapsed(_ snap: Snapshot) {
         let dot = NSRect(x: 15, y: bounds.midY - 3.5, width: 7, height: 7)
         let review = (snap.stats.review ?? 0) > 0
+        let waiting = (snap.stats.waiting ?? 0) > 0
         let executing = (snap.stats.executing ?? 0) > 0
-        statusColor(review ? "waiting" : executing ? "running" : "idle").setFill()
+        statusColor(review || waiting ? "waiting" : executing ? "running" : "idle").setFill()
         NSBezierPath(ovalIn: dot).fill()
 
         let text = collapsedText(snap)

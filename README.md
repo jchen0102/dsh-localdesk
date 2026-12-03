@@ -2,7 +2,7 @@
 
 A local task radar for DSH and other coding harnesses: what is executing, what is waiting on you, and what finished but you have not reviewed yet.
 
-![My desk: header, summary and the island](assets/hero.png)
+![My desk: task groups, review queue and the three numbers](assets/hero.png)
 
 The desk is grouped by **task**, not by source: a DSH Session is the group and uses its own short title, and its jobs, goals, team tasks and schedules are rows under it. MyFlicker sessions group by workspace, Codex and Claude Code by project; files and processes fall into "This machine".
 
@@ -75,7 +75,7 @@ The desk has a search box (title, path, owner, meta, tags) and status chips (All
 ## Layout
 
 - Sources live in `index.js` behind one `Item` contract; the client renders that contract and nothing else.
-- `test/probe.mjs` runs both halves against fixtures and a fake Cordis context: `node test/probe.mjs` (108 checks).
+- `test/probe.mjs` runs both halves against fixtures and a fake Cordis context: `node test/probe.mjs` (116 checks).
 - The Host reports its version through `/state`; if the page is newer than the Host half, the desk says so and asks for a restart instead of silently showing an older source set.
 
 ## Compatibility
@@ -87,9 +87,14 @@ The desk has a search box (title, path, owner, meta, tags) and status chips (All
 
 ## Install
 
-The npm package `dsh-localdesk` exists, but `latest` is still an older release while 0.11.0 is validated locally. Until the next publish, install this directory in DSH (Plugins > Add plugin) or use the GitHub checkout.
+`latest` on npm is **0.14.1**. In DSH, open **Plugins → Add plugin**, install `dsh-localdesk`, then enable the bundle. For development, install this directory instead:
 
-Ignore the `0.0.0-stage` placeholder version that npm creates for a brand-new package name.
+```bash
+# from the repository root
+# DSH → Plugins → Add plugin → the absolute path of this directory
+```
+
+Package page: https://www.npmjs.com/package/dsh-localdesk
 
 ## License
 
