@@ -35,6 +35,7 @@ fs.writeFileSync(
       payload: { session_id: 'codex-1', cwd: '/tmp/project-x', cli_version: '0.9.0', model_provider: 'openai', source: 'cli' },
     }),
     JSON.stringify({ type: 'event_msg', ordinal: 2, timestamp: new Date(Date.now() - 3000).toISOString(), payload: { type: 'task_started' } }),
+    JSON.stringify({ type: 'response_item', ordinal: 3, timestamp: new Date(Date.now() - 2000).toISOString(), payload: { type: 'message', role: 'assistant', content: [{ type: 'text', text: 'Codex fixture finished the local check.' }] } }),
   ].join('\n') + '\n',
 )
 const writeCodex = (name, sessionId, cwd, marker, stamp) => {
@@ -86,7 +87,7 @@ fs.mkdirSync(path.join(flicker, 'checkpoints'), { recursive: true })
 fs.mkdirSync(path.join(flicker, 'message'), { recursive: true })
 fs.mkdirSync(path.join(flicker, 'claude-session'), { recursive: true })
 fs.writeFileSync(path.join(flicker, 'checkpoints', 'registry.json'), JSON.stringify({ version: 1, sessionId: 'flick-0001', cwd: '/tmp/flicker-proj' }))
-fs.writeFileSync(path.join(flicker, 'message', 'cache.jsonl'), '{}\n')
+fs.writeFileSync(path.join(flicker, 'message', 'cache.jsonl'), JSON.stringify({ role: 'assistant', content: 'MyFlicker fixture summary line.' }) + '\n')
 fs.writeFileSync(path.join(flicker, 'claude-session', 'x.jsonl'), '{}\n')
 fs.mkdirSync(path.join(HOME, '.cursor', 'projects', 'p1'), { recursive: true })
 fs.writeFileSync(path.join(HOME, '.cursor', 'projects', 'p1', 'state.json'), '{}\n')
@@ -303,6 +304,7 @@ function makeHostContext(options = {}) {
     goals: { get: (agent) => goals.get(String(agent.session.id)) },
     agentTeams,
     subprocess,
+    ...(options.services ?? {}),
   }
   return {
     routes,
@@ -316,8 +318,8 @@ function makeHostContext(options = {}) {
         return services[name]
       },
       agents: {
-        list: () => agents,
-        turnBoundaryOf: (session) => boundaries.get(String(session.id)),
+        list: () => options.agents ?? agents,
+        turnBoundaryOf: (session) => (options.boundaries ?? boundaries).get(String(session.id)),
       },
       webServer: {
         register(route) {
@@ -363,7 +365,7 @@ async function call(route, request) {
 
 /* --------------------------------------------------------------- host checks */
 
-const { apply: applyHost, jobTitle, reconcileCompletions, loadCompletionsFile, completionWithinWindow } = await import(pathToFileURL(ROOT + 'index.js').href)
+const { apply: applyHost, jobTitle, reconcileCompletions, loadCompletionsFile, completionWithinWindow, snoozeUntilFor, foldApprovalEvents, readDshWaiting, lastAssistantText, snoozeClearedByActivity, loadAttentionFile } = await import(pathToFileURL(ROOT + 'index.js').href)
 const host = makeHostContext()
 applyHost(host.ctx)
 const route = host.routes.find((item) => item.path === '/dsh-localdesk')
@@ -426,6 +428,7 @@ check('myflicker session found', flickerItems.length === 1, JSON.stringify(flick
 check('myflicker title is the workspace basename', String(flickerItems[0]?.title ?? '').startsWith('flicker-proj'), JSON.stringify(flickerItems[0]?.title))
 check('myflicker session reports running', flickerItems[0]?.status === 'running', String(flickerItems[0]?.status))
 check('myflicker row opens the app', flickerItems[0]?.jump?.kind === 'app' && flickerItems[0].jump.app === 'MyFlicker', JSON.stringify(flickerItems[0]?.jump))
+check('myflicker carries the last assistant summary', flickerItems[0]?.summary === 'MyFlicker fixture summary line.', JSON.stringify(flickerItems[0]?.summary))
 
 const flickerSource = state.sources.find((source) => source.id === 'myflicker')
 check('myflicker source is healthy', flickerSource?.health?.status === 'ok', JSON.stringify(flickerSource?.health))
@@ -433,7 +436,8 @@ check('myflicker source is healthy', flickerSource?.health?.status === 'ok', JSO
 const codexItems = state.sections.find((section) => section.id === 'codex:codex')?.items ?? []
 check('codex session listed', String(codexItems[0]?.title ?? '').startsWith('project-x'), JSON.stringify(codexItems[0]))
 check('codex running from task_started', codexItems[0]?.status === 'running', JSON.stringify(codexItems[0]?.status))
-check('codex meta counts events', (codexItems[0]?.meta ?? []).some((line) => line.includes('2 events')), JSON.stringify(codexItems[0]?.meta))
+check('codex meta counts events', (codexItems[0]?.meta ?? []).some((line) => line.includes('3 events')), JSON.stringify(codexItems[0]?.meta))
+check('codex carries the last assistant summary', codexItems[0]?.summary === 'Codex fixture finished the local check.', JSON.stringify(codexItems[0]?.summary))
 check(
   'stale task_started is not reported as running',
   codexItems.find((item) => String(item.title ?? '').startsWith('stale-proj'))?.status === 'idle',
@@ -451,6 +455,7 @@ check('failed job is reviewable', jobItems.find((item) => item.title === 'pnpm b
 check('a later success suppresses an older failure', jobItems.filter((item) => item.title === 'pnpm lint').every((item) => !item.needsReview), JSON.stringify(jobItems))
 check('a non-zero completed job is failed', jobItems.find((item) => item.title === 'pnpm build')?.status === 'failed', JSON.stringify(jobItems.find((item) => item.title === 'pnpm build')))
 check('a failed job reports the failed status text', jobItems.find((item) => item.title === 'pnpm build')?.statusText === 'failed', JSON.stringify(jobItems.find((item) => item.title === 'pnpm build')))
+check('a failed job carries its exit summary', jobItems.find((item) => item.title === 'pnpm build')?.summary === 'exit code: 1', JSON.stringify(jobItems.find((item) => item.title === 'pnpm build')))
 const loginJobs = jobItems.filter((item) => item.title === 'npm login')
 check('a killed job never enters review', loginJobs.some((item) => item.killed && item.status === 'done' && !item.needsReview), JSON.stringify(loginJobs))
 check('an older failure survives a killed retry', loginJobs.some((item) => item.status === 'failed' && item.needsReview === true), JSON.stringify(loginJobs))
@@ -499,6 +504,134 @@ check(
 check('desk open request surfaces in state', typeof requestState.deskRequestAt === 'number', JSON.stringify({ at: requestState.deskRequestAt }))
 
 console.log('\nReview route')
+console.log('\nDSH waiting')
+check('approval fold pairs asked and decided', foldApprovalEvents([], [{ type: 'approval/asked', data: { id: 'a1', toolName: 'bash' } }, { type: 'approval/decided', data: { id: 'a1' } }]).length === 0)
+const fakeWaitingSession = {
+  id: 'waiting-fixture',
+  seq: 3,
+  snapshotEvents: () => [
+    { type: 'turn/start' },
+    { type: 'approval/asked', time: now, data: { id: 'a1', toolName: 'bash', reason: 'needs confirmation' } },
+  ],
+}
+const fakeWaitingCtx = {
+  get: (name) =>
+    name === 'sessionProjections'
+      ? { snapshot: () => ({ values: { userQuestions: { active: [{ callId: 'q1', questions: [{ question: 'Which route?' }] }] } } }) }
+      : undefined,
+}
+const waitingFixture = readDshWaiting(fakeWaitingCtx, fakeWaitingSession, { openTurnStartSeq: 0 })
+check('DSH waiting combines approvals and questions', waitingFixture?.count === 2 && waitingFixture?.kind === 'mixed' && waitingFixture?.summary === 'Which route?', JSON.stringify(waitingFixture))
+let assistantFrom = -1
+const assistantFixture = {
+  id: 'assistant-fixture',
+  seq: 3,
+  snapshotEvents: (from) => {
+    assistantFrom = from
+    return [{ type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Preview ready.' }] } } }]
+  },
+  header: { cwd: '/tmp/x' },
+}
+check('DSH assistant summary reads a bounded tail', lastAssistantText({ get: () => undefined }, assistantFixture) === 'Preview ready.' && assistantFrom === 0, JSON.stringify({ summary: lastAssistantText({ get: () => undefined }, assistantFixture), assistantFrom }))
+
+console.log('\nAttention: pin / snooze / mute')
+const attentionUrl = '/dsh-localdesk/attention'
+const buildItem = jobItems.find((item) => item.title === 'pnpm build')
+const runningJob = jobItems.find((item) => item.title === 'pnpm -r test')
+const loginFailed = jobItems.find((item) => item.title === 'npm login' && item.status === 'failed')
+const timeOfDay = (hour, minute = 0) => new Date(2026, 11, 4, hour, minute, 0, 0).getTime()
+check('snooze 30m', snoozeUntilFor('30m', timeOfDay(10)) === timeOfDay(10) + 30 * 60 * 1000)
+check('snooze 2h', snoozeUntilFor('2h', timeOfDay(10)) === timeOfDay(10) + 2 * 60 * 60 * 1000)
+check('tomorrow-9 before nine stays today', snoozeUntilFor('tomorrow-9', timeOfDay(8)) === timeOfDay(9), String(snoozeUntilFor('tomorrow-9', timeOfDay(8))))
+check('tomorrow-9 from nine rolls to tomorrow', snoozeUntilFor('tomorrow-9', timeOfDay(9)) === timeOfDay(9) + 24 * 60 * 60 * 1000, String(snoozeUntilFor('tomorrow-9', timeOfDay(9))))
+check('new activity clears a snooze', snoozeClearedByActivity({ needsReview: true, changedAt: timeOfDay(11) }, { until: timeOfDay(12), setAt: timeOfDay(10), setCount: 1 }, timeOfDay(11)) === true)
+check('a new waiting count clears a snooze', snoozeClearedByActivity({ waitingOnMe: true, waitingCount: 3, changedAt: timeOfDay(10) }, { until: timeOfDay(12), setAt: timeOfDay(10), setCount: 2 }, timeOfDay(11)) === true)
+check('an unchanged item keeps its snooze', snoozeClearedByActivity({ needsReview: true, changedAt: timeOfDay(9) }, { until: timeOfDay(12), setAt: timeOfDay(10), setCount: 1 }, timeOfDay(11)) === false)
+const attentionLoadPath = path.join(HOME, 'attention-load-fixture.json')
+fs.writeFileSync(attentionLoadPath, JSON.stringify({ version: 1, pinned: [{ id: 'missing', at: timeOfDay(8), missingSince: timeOfDay(11) }], snoozed: { expired: { until: timeOfDay(9), setAt: timeOfDay(8) } } }))
+const attentionLoaded = loadAttentionFile(attentionLoadPath, timeOfDay(12))
+check('attention load keeps missingSince', attentionLoaded.pinned[0]?.missingSince === timeOfDay(11) && Object.keys(attentionLoaded.snoozed).length === 0, JSON.stringify(attentionLoaded))
+fs.rmSync(attentionLoadPath, { force: true })
+
+const pin = (id) => call(openRoute, makeReq(attentionUrl, 'POST', JSON.stringify({ action: 'pin', id })))
+const snooze = (id, preset = '30m') => call(openRoute, makeReq(attentionUrl, 'POST', JSON.stringify({ action: 'snooze', id, preset })))
+const unpin = (id) => call(openRoute, makeReq(attentionUrl, 'POST', JSON.stringify({ action: 'unpin', id })))
+check('pin a review item', (await pin(buildItem.id)).statusCode === 200)
+check('pin a running item', (await pin(runningJob.id)).statusCode === 200)
+check('pin a failed item', (await pin(loginFailed.id)).statusCode === 200)
+const fourthPin = await pin(jobItems.find((item) => item.title === 'pnpm lint' && item.status === 'done').id)
+check('pin limit is three', fourthPin.statusCode === 400, fourthPin.body)
+const processPin = await pin(processItems[0].id)
+check('process rows are not pinnable', processPin.statusCode === 400, processPin.body)
+const pinnedState = JSON.parse((await call(openRoute, makeReq('/dsh-localdesk/state'))).body)
+check('pinned items are flagged', pinnedState.sections.flatMap((section) => section.items).filter((item) => item.pinned).length === 3, JSON.stringify(pinnedState.stats))
+check('pinned count is exposed', pinnedState.stats.pinned === 3, JSON.stringify(pinnedState.stats))
+
+const beforeSnoozeReview = pinnedState.stats.review
+const snoozed = await snooze(buildItem.id)
+check('snooze accepts a review item', snoozed.statusCode === 200, snoozed.body)
+const snoozedState = JSON.parse((await call(openRoute, makeReq('/dsh-localdesk/state'))).body)
+const snoozedItem = snoozedState.sections.flatMap((section) => section.items).find((item) => item.id === buildItem.id)
+check('snooze hides the review count', snoozedState.stats.review === beforeSnoozeReview - 1, JSON.stringify(snoozedState.stats))
+check('snooze unpins automatically', snoozedState.stats.pinned === 2 && !snoozedItem?.pinned, JSON.stringify(snoozedState.stats))
+check('snoozed item is flagged', snoozedItem?.snoozed === true && snoozedState.stats.snoozed === 1, JSON.stringify(snoozedItem))
+check('snooze counts on the filter', snoozedState.stats.snoozed === 1)
+const repinned = await pin(buildItem.id)
+check('pin restores automatically from snooze', repinned.statusCode === 200)
+const repinnedState = JSON.parse((await call(openRoute, makeReq('/dsh-localdesk/state'))).body)
+const restoredItem = repinnedState.sections.flatMap((section) => section.items).find((item) => item.id === buildItem.id)
+check('pin clears the snooze', restoredItem?.pinned === true && !restoredItem?.snoozed && repinnedState.stats.review === beforeSnoozeReview, JSON.stringify(repinnedState.stats))
+await unpin(buildItem.id)
+await unpin(runningJob.id)
+await unpin(loginFailed.id)
+const attentionFile = path.join(HOME, 'Library', 'Application Support', 'dsh-localdesk', 'attention.json')
+const attentionDisk = JSON.parse(fs.readFileSync(attentionFile, 'utf8'))
+check('attention.json is written', Array.isArray(attentionDisk.pinned) && typeof attentionDisk.snoozed === 'object', JSON.stringify(attentionDisk))
+check('attention state is clean after unpin', attentionDisk.pinned.length === 0 && Object.keys(attentionDisk.snoozed).length === 0, JSON.stringify(attentionDisk))
+const unmuteArbitrary = await call(openRoute, makeReq(attentionUrl, 'POST', JSON.stringify({ action: 'unmute-kim', id: 'not-currently-online' })))
+check('unmute-kim does not require a live row', unmuteArbitrary.statusCode === 200, unmuteArbitrary.body)
+
+console.log('\nDSH waiting host integration')
+const waitingEvents = [
+  { type: 'turn/start', seq: 1, time: now },
+  { type: 'approval/asked', seq: 2, time: now, data: { id: 'approval-1', toolName: 'bash', reason: 'Run the migration?' } },
+  { type: 'assistant/message', seq: 3, time: now, data: { message: { content: [{ type: 'text', text: 'Preview ready.' }] } } },
+]
+const waitingSession = {
+  id: 'waiting-session-1',
+  seq: 3,
+  header: { cwd: '/tmp/waiting-project', origin: 'session', createdAt: now - 60000 },
+  requestContext: () => ({}),
+  snapshotEvents: (from) => waitingEvents.filter((event) => event.seq - 1 >= from),
+}
+const waitingAgent = { session: waitingSession }
+const waitingHost = makeHostContext({
+  agents: [waitingAgent],
+  boundaries: new Map([['waiting-session-1', { openTurnStartSeq: 0, lastTurn: 1 }]]),
+  services: {
+    sessionProjections: {
+      snapshot: () => ({
+        values: {
+          userQuestions: { active: [{ callId: 'q1', state: 'open', questions: [{ question: 'Apply the migration?' }] }] },
+          turnOutline: { turns: [{ response: 'Fallback summary.' }] },
+        },
+      }),
+    },
+  },
+})
+applyHost(waitingHost.ctx)
+const waitingRoute = waitingHost.routes.find((item) => item.path === '/dsh-localdesk')
+const waitingState = JSON.parse((await call(waitingRoute, makeReq('/dsh-localdesk/state'))).body)
+const waitingSessionItem = waitingState.sections.flatMap((section) => section.items).find((item) => item.id === 'dsh:session:waiting-session-1')
+check('DSH waiting session is exposed', waitingSessionItem?.waitingOnMe === true && waitingSessionItem?.waitingKind === 'mixed' && waitingSessionItem?.waitingCount === 2, JSON.stringify(waitingSessionItem))
+check('DSH waiting session ranks as waiting', waitingSessionItem?.status === 'waiting' && waitingState.stats.waiting >= 1, JSON.stringify({item: waitingSessionItem, stats: waitingState.stats}))
+check('DSH waiting summary prefers the question', waitingSessionItem?.summary === 'Apply the migration?', JSON.stringify(waitingSessionItem?.summary))
+const waitingSnooze = await call(waitingRoute, makeReq(attentionUrl, 'POST', JSON.stringify({ action: 'snooze', id: waitingSessionItem.id, preset: '30m' })))
+check('DSH blocking waiting cannot be snoozed', waitingSnooze.statusCode === 400, waitingSnooze.body)
+const waitingPin = await call(waitingRoute, makeReq(attentionUrl, 'POST', JSON.stringify({ action: 'pin', id: waitingSessionItem.id })))
+check('DSH waiting can be pinned', waitingPin.statusCode === 200, waitingPin.body)
+await call(waitingRoute, makeReq(attentionUrl, 'POST', JSON.stringify({ action: 'unpin', id: waitingSessionItem.id })))
+
 const withReview = JSON.parse((await call(openRoute, makeReq('/dsh-localdesk/state'))).body)
 const reviewItem = withReview.sections.flatMap((section) => section.items).find((item) => item.needsReview)
 check('completed item needs review', Boolean(reviewItem), JSON.stringify(withReview.stats))
@@ -583,6 +716,10 @@ fs.writeFileSync(completionClaudeFile, JSON.stringify({
   cwd: '/tmp/claude-completion',
   sessionId: 'claude-completion',
   message: { role: 'user', content: [{ type: 'text', text: '跑一个需要验收的 Claude 任务' }] },
+}) + '\n' + JSON.stringify({
+  type: 'assistant',
+  sessionId: 'claude-completion',
+  message: { role: 'assistant', content: [{ type: 'text', text: 'Claude 完成摘要：检查已通过。' }] },
 }) + '\n')
 const claudeRunning = JSON.parse((await call(openRoute, makeReq('/dsh-localdesk/state'))).body)
 const claudeInitial = claudeRunning.sections.flatMap((section) => section.items).find((item) => item.title === '跑一个需要验收的 Claude 任务')
@@ -592,6 +729,7 @@ fs.utimesSync(completionClaudeFile, old, old)
 const claudeDone = JSON.parse((await call(openRoute, makeReq('/dsh-localdesk/state'))).body)
 const completed = claudeDone.sections.flatMap((section) => section.items).find((item) => item.title === '跑一个需要验收的 Claude 任务')
 check('observed running to idle becomes reviewable', completed?.status === 'done' && completed?.observedCompletion === true && completed?.needsReview === true && completed?.reviewRank === 0, JSON.stringify(completed))
+check('Claude completion carries its assistant summary', completed?.summary === 'Claude 完成摘要：检查已通过。', JSON.stringify(completed?.summary))
 const completionOnDisk = JSON.parse(fs.readFileSync(completionFile, 'utf8'))
 check('observed completion is persisted to completions.json', typeof completionOnDisk.entries?.[completed.id]?.completedAt === 'number', JSON.stringify(completionOnDisk.entries))
 const completedMark = await call(openRoute, makeReq('/dsh-localdesk/review', 'POST', JSON.stringify({ id: completed.id })))
@@ -809,6 +947,7 @@ function render(data, options = {}) {
     undefined,
     options.query,
     options.filter,
+    options.showSources,
   ]
   const element = main.component({ ctx: slotCtx })
   return element.type(element.props)
@@ -847,6 +986,57 @@ function exercisePanelFocus(data) {
 
 const rendered = text(render(state))
 check('observed completion is labelled', text(render(claudeDone)).some((line) => line.includes('观察到完成')), text(render(claudeDone)).join('|'))
+const pinnedUiItem = {
+  ...jobItems.find((item) => item.title === 'pnpm build'),
+  pinned: true,
+  summary: 'exit code: 1',
+}
+const pinnedUiState = {
+  ...state,
+  stats: { ...state.stats, pinned: 1 },
+  sections: [{ id: 'dsh:job', source: 'dsh', kind: 'job', items: [pinnedUiItem] }],
+}
+const pinnedRender = render(pinnedUiState)
+check('pinned items get a top section', collect(pinnedRender, (node) => String(node.props?.className ?? '').includes('md-pinned')).length > 0)
+check('pinned summary is rendered', text(pinnedRender).some((line) => line.includes('exit code: 1')))
+check('pinned rows are not duplicated in their group', text(pinnedRender).filter((line) => line.includes('pnpm build')).length === 1)
+const waitingUiItem = {
+  id: 'dsh:session:waiting-ui',
+  source: 'dsh',
+  kind: 'session',
+  title: 'Waiting session',
+  subtitle: '/tmp/waiting',
+  status: 'waiting',
+  waitingOnMe: true,
+  waitingKind: 'question',
+  waitingCount: 1,
+  summary: 'Apply the migration?',
+  changedAt: now,
+  ownerId: 'dsh:session:waiting-ui',
+  ownerTitle: 'Waiting session',
+  ownerKind: 'session',
+}
+const waitingUiState = {
+  ...state,
+  stats: { ...state.stats, waiting: 1 },
+  sections: [{ id: 'dsh:session', source: 'dsh', kind: 'session', items: [waitingUiItem] }],
+}
+const waitingRender = render(waitingUiState)
+check('waiting group header is highlighted', collect(waitingRender, (node) => String(node.props?.className ?? '').includes('md-cardhead--waiting')).length > 0)
+check('waiting group header carries the summary', text(waitingRender).some((line) => line.includes('Apply the migration?')))
+const snoozedUiItem = { ...jobItems.find((item) => item.title === 'pnpm build'), snoozed: true, snoozedUntil: now + 600000 }
+const snoozedUiState = {
+  ...state,
+  stats: { ...state.stats, review: 0, snoozed: 1 },
+  sections: [{ id: 'dsh:job', source: 'dsh', kind: 'job', items: [snoozedUiItem] }],
+}
+check('snoozed rows are hidden from All', !text(render(snoozedUiState)).some((line) => line.includes('pnpm build')))
+const snoozedRender = render(snoozedUiState, { filter: 'snoozed' })
+check('snoozed filter reveals the row', text(snoozedRender).some((line) => line.includes('pnpm build')))
+check('snoozed filter shows its count', text(snoozedRender).some((line) => line.includes('稍后提醒 1')))
+const mutedUiState = { ...state, settings: { ...(state.settings ?? {}), kimMuted: [{ id: 'muted-group', title: 'Muted group' }] } }
+const mutedRender = render(mutedUiState, { showSources: true })
+check('muted Kim conversations appear in the source panel', text(mutedRender).some((line) => line.includes('已静音会话')) && text(mutedRender).some((line) => line.includes('Muted group')))
 const reviewHeaderState = {
   ...state,
   sections: [

@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
     const NS = 'dsh-localdesk'
-    const VERSION = '0.15.0'
+    const VERSION = '0.16.0'
     const POLL_MS = 2500
 
     const EN = {
@@ -105,7 +105,23 @@ window.__ModuleLoader__.load({
       filterWaiting: 'Waiting',
       filterChanged: 'Changed',
       filterReview: 'To review',
+      filterSnoozed: 'Snoozed',
       review: 'To review',
+      pinned: 'Pinned',
+      pin: 'Pin',
+      unpin: 'Unpin',
+      snooze: 'Later',
+      snoozed: 'Snoozed',
+      unsnooze: 'Restore now',
+      snooze30: '30 minutes',
+      snooze2h: '2 hours',
+      snoozeMorning: 'Tomorrow 9:00',
+      muteKim: 'Mute',
+      unmuteKim: 'Unmute',
+      mutedKim: 'Muted conversations',
+      waitingOnMe: 'Waiting on me',
+      waitingApproval: 'Approval',
+      waitingQuestion: 'Question',
       reviewAll: 'Mark all reviewed',
       reviewOne: 'Mark reviewed',
       reviewSeen: 'Seen',
@@ -210,7 +226,23 @@ window.__ModuleLoader__.load({
       filterWaiting: '等待',
       filterChanged: '有变动',
       filterReview: '待 review',
+      filterSnoozed: '稍后提醒',
       review: '待 review',
+      pinned: '置顶',
+      pin: '置顶',
+      unpin: '取消置顶',
+      snooze: '稍后',
+      snoozed: '稍后提醒',
+      unsnooze: '立即恢复',
+      snooze30: '30 分钟',
+      snooze2h: '2 小时',
+      snoozeMorning: '明早 9:00',
+      muteKim: '静音',
+      unmuteKim: '恢复',
+      mutedKim: '已静音会话',
+      waitingOnMe: '等我',
+      waitingApproval: '待审批',
+      waitingQuestion: '待回答',
       reviewAll: '全部已看',
       reviewOne: '标记已看',
       reviewSeen: '已看',
@@ -248,6 +280,8 @@ window.__ModuleLoader__.load({
       .md-cardhead--click{cursor:pointer}
       .md-cardhead--click:hover{background:var(--dsw-alias-bg-layer-2)}
       .md-cardhead--review{background:color-mix(in srgb, var(--dsw-alias-brand-primary) 5%, transparent);box-shadow:inset 2px 0 0 var(--dsw-alias-brand-primary)}
+      .md-cardhead--waiting{background:color-mix(in srgb, var(--dsw-alias-state-warning-primary,#d97706) 6%, transparent);box-shadow:inset 2px 0 0 var(--dsw-alias-state-warning-primary,#d97706)}
+      .md-pinned{border-color:var(--dsw-alias-brand-primary)}
       .md-kind{font-size:10px;line-height:1;color:var(--dsw-alias-label-secondary);border:1px solid var(--dsw-alias-border-l1);border-radius:999px;padding:2px 6px;white-space:nowrap}
       .md-kindchip{flex:none;font-size:10px;line-height:1;color:var(--dsw-alias-label-secondary);border:1px solid var(--dsw-alias-border-l1);border-radius:999px;padding:1px 5px;white-space:nowrap}
       .md-row{position:relative;display:flex;align-items:center;gap:10px;padding:9px 14px;border-top:1px solid var(--dsw-alias-border-l1);transition:background .12s ease}
@@ -258,6 +292,17 @@ window.__ModuleLoader__.load({
       .md-row--click:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
       .md-dot{flex:none;width:7px;height:7px;border-radius:999px}
       .md-row--review{background:color-mix(in srgb, var(--dsw-alias-brand-primary) 5%, transparent);box-shadow:inset 2px 0 0 var(--dsw-alias-brand-primary)}
+      .md-row--waiting{background:color-mix(in srgb, var(--dsw-alias-state-warning-primary,#d97706) 6%, transparent);box-shadow:inset 2px 0 0 var(--dsw-alias-state-warning-primary,#d97706)}
+      .md-row--pinned{background:color-mix(in srgb, var(--dsw-alias-brand-primary) 4%, transparent)}
+      .md-row--snoozed{opacity:.68}
+      .md-headsummary{flex-basis:100%;padding-top:2px}
+      .md-summary{display:block;font-size:11.5px;line-height:1.35;color:var(--dsw-alias-label-primary);opacity:.82;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+      .md-rowactions{display:inline-flex;gap:4px;align-items:center;flex:none}
+      .md-minibtn{appearance:none;font:inherit;font-size:10.5px;line-height:1;padding:3px 6px;border-radius:6px;border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
+      .md-minibtn:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+      .md-minibtn:disabled{opacity:.45;cursor:default}
+      .md-snoozeselect{appearance:none;font:inherit;font-size:10.5px;line-height:1;padding:3px 5px;border-radius:6px;border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;max-width:64px}
+
       .md-reviewbtn{appearance:none;flex:none;height:22px;padding:0 10px;border-radius:999px;border:1px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 45%, transparent);background:color-mix(in srgb, var(--dsw-alias-brand-primary) 12%, transparent);color:var(--dsw-alias-brand-primary);font:inherit;font-size:11px;font-weight:600;line-height:1;cursor:pointer;white-space:nowrap}
       .md-reviewbtn:hover{background:color-mix(in srgb, var(--dsw-alias-brand-primary) 22%, transparent);border-color:var(--dsw-alias-brand-primary)}
       .md-reviewflag{flex:none;font-size:10px;font-weight:600;line-height:1;padding:3px 7px;border-radius:999px;color:var(--dsw-alias-brand-primary);background:color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, transparent);border:1px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 30%, transparent);white-space:nowrap}
@@ -287,6 +332,10 @@ window.__ModuleLoader__.load({
       .md-source{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--dsw-alias-label-primary);cursor:pointer}
       .md-source input{margin:0;accent-color:var(--dsw-alias-brand-primary)}
       .md-source--fixed{color:var(--dsw-alias-label-secondary);cursor:default}
+      .md-muted{display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%;padding-top:4px;border-top:1px solid var(--dsw-alias-border-l1);margin-top:2px}
+      .md-muted-title{font-size:11px;color:var(--dsw-alias-label-secondary)}
+      .md-muted-item{display:inline-flex;align-items:center;gap:5px;font-size:11px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);border-radius:999px;padding:3px 8px}
+      .md-muted-name{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .md-coverage{display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%;padding-top:2px;border-top:1px solid var(--dsw-alias-border-l1);margin-top:2px}
       .md-coverage-title{font-size:11px;color:var(--dsw-alias-label-secondary);margin-right:2px}
       .md-cover{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);border-radius:999px;padding:3px 8px}
@@ -557,6 +606,16 @@ window.__ModuleLoader__.load({
             .catch(() => setNotice(t('openFailed')))
         }
 
+        const actAttention = (action, id, extra = {}) => {
+          fetch('/dsh-localdesk/attention', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action, id, ...extra }),
+          })
+            .then(() => refresh())
+            .catch(() => setNotice(t('openFailed')))
+        }
+
         const kindLabelFor = (item) => {
           if (item.source === 'myflicker') return t('kindMyFlicker')
           return t(KIND_KEYS[item.kind] ?? 'kindItems')
@@ -567,12 +626,98 @@ window.__ModuleLoader__.load({
           const meta = [item.subtitle, ...(Array.isArray(item.meta) ? item.meta : [])]
             .filter((value) => typeof value === 'string' && value.length > 0)
             .join(' · ')
-          const side = statusTextLabel(t, item.statusText) || statusLabel(t, item.status)
+          const waiting = item.waitingOnMe === true
+          const side = waiting ? t('waitingOnMe') : statusTextLabel(t, item.statusText) || statusLabel(t, item.status)
+          const showSummary = item.summary && (item.needsReview || waiting || item.pinned)
+          const actions = []
+          if (item.source !== 'files' && item.source !== 'process') {
+            actions.push(
+              h(
+                'button',
+                {
+                  className: 'md-minibtn',
+                  type: 'button',
+                  key: 'pin',
+                  title: item.pinned ? t('unpin') : t('pin'),
+                  onClick: (event) => {
+                    event.stopPropagation()
+                    actAttention(item.pinned ? 'unpin' : 'pin', item.id)
+                  },
+                },
+                item.pinned ? t('unpin') : t('pin'),
+              ),
+            )
+          }
+          if (item.snoozed) {
+            actions.push(
+              h(
+                'button',
+                {
+                  className: 'md-minibtn',
+                  type: 'button',
+                  key: 'unsnooze',
+                  title: t('unsnooze'),
+                  onClick: (event) => {
+                    event.stopPropagation()
+                    actAttention('unsnooze', item.id)
+                  },
+                },
+                t('unsnooze'),
+              ),
+            )
+          } else if ((item.needsReview || item.status === 'waiting') && !waiting) {
+            actions.push(
+              h(
+                'select',
+                {
+                  className: 'md-snoozeselect',
+                  key: 'snooze',
+                  defaultValue: '',
+                  title: t('snooze'),
+                  onClick: (event) => event.stopPropagation(),
+                  onChange: (event) => {
+                    event.stopPropagation()
+                    const preset = event.currentTarget.value
+                    event.currentTarget.value = ''
+                    if (preset) actAttention('snooze', item.id, { preset })
+                  },
+                },
+                h('option', { value: '' }, t('snooze') + ' ▾'),
+                h('option', { value: '30m' }, t('snooze30')),
+                h('option', { value: '2h' }, t('snooze2h')),
+                h('option', { value: 'tomorrow-9' }, t('snoozeMorning')),
+              ),
+            )
+          }
+          if (item.source === 'kim') {
+            actions.push(
+              h(
+                'button',
+                {
+                  className: 'md-minibtn',
+                  type: 'button',
+                  key: 'mute',
+                  title: t('muteKim'),
+                  onClick: (event) => {
+                    event.stopPropagation()
+                    actAttention('mute-kim', item.id)
+                  },
+                },
+                t('muteKim'),
+              ),
+            )
+          }
           return h(
             'div',
             {
               key: item.id,
-              className: 'md-row' + (clickable ? ' md-row--click' : '') + (item.needsReview ? ' md-row--review' : ''),
+              className:
+                'md-row' +
+                (clickable ? ' md-row--click' : '') +
+                (item.needsReview ? ' md-row--review' : '') +
+                (waiting ? ' md-row--waiting' : '') +
+                (item.pinned ? ' md-row--pinned' : '') +
+                (item.snoozed ? ' md-row--snoozed' : ''),
               role: clickable ? 'button' : undefined,
               tabIndex: clickable ? 0 : undefined,
               title: meta,
@@ -586,7 +731,7 @@ window.__ModuleLoader__.load({
                   }
                 : undefined,
             },
-            h('span', { className: 'md-dot', style: { background: toneOf(item.status) } }),
+            h('span', { className: 'md-dot', style: { background: toneOf(waiting ? 'waiting' : item.status) } }),
             h(
               'span',
               { className: 'md-main' },
@@ -595,6 +740,11 @@ window.__ModuleLoader__.load({
                 { className: 'md-titlerow' },
                 showKind ? h('span', { className: 'md-kindchip' }, kindLabelFor(item)) : null,
                 item.observedCompletion ? h('span', { className: 'md-kindchip' }, t('observedCompletion')) : null,
+                item.pinned ? h('span', { className: 'md-kindchip' }, t('pinned')) : null,
+                item.snoozed ? h('span', { className: 'md-kindchip' }, t('snoozed')) : null,
+                waiting
+                  ? h('span', { className: 'md-kindchip' }, item.waitingKind === 'question' ? t('waitingQuestion') : item.waitingKind === 'approval' ? t('waitingApproval') : t('waitingOnMe'))
+                  : null,
                 h('span', { className: 'md-title' }, String(item.title ?? '')),
                 item.needsReview ? h('span', { className: 'md-reviewflag' }, t('review')) : null,
                 Array.isArray(item.tags) && item.tags.length > 0
@@ -607,6 +757,7 @@ window.__ModuleLoader__.load({
                     )
                   : null,
               ),
+              showSummary ? h('span', { className: 'md-summary' }, String(item.summary)) : null,
               meta ? h('span', { className: 'md-meta' }, meta) : null,
             ),
             h(
@@ -616,6 +767,7 @@ window.__ModuleLoader__.load({
               typeof item.changedAt === 'number'
                 ? h('span', { className: 'md-age' }, ago(t, item.changedAt, now))
                 : null,
+              actions.length > 0 ? h('span', { className: 'md-rowactions' }, actions) : null,
             ),
             item.needsReview
               ? h(
@@ -636,22 +788,32 @@ window.__ModuleLoader__.load({
           )
         }
 
+
         const sectionTitle = (kind) => t(KIND_KEYS[kind] ?? 'kindItems')
 
         const needle = query.trim().toLowerCase()
-        const matches = (item) => {
+        const matches = (item, pinnedOnly = false) => {
+          if (statusFilter === 'snoozed') {
+            if (!item.snoozed) return false
+          } else {
+            if (item.snoozed) return false
+            if (item.pinned && !pinnedOnly) return false
+          }
           if (statusFilter === 'running' && item.status !== 'running') return false
           if (statusFilter === 'waiting' && item.status !== 'waiting') return false
           if (statusFilter === 'changed' && item.status !== 'changed') return false
           if (statusFilter === 'review' && !item.needsReview) return false
           if (!needle) return true
-          const haystack = [item.title, item.subtitle, ...(item.meta ?? []), ...(item.tags ?? [])]
+          const haystack = [item.title, item.subtitle, item.summary, ...(item.meta ?? []), ...(item.tags ?? [])]
             .filter((value) => typeof value === 'string')
             .join(' ')
             .toLowerCase()
           return haystack.includes(needle)
         }
         const filtering = needle.length > 0 || statusFilter !== 'all'
+        const allItems = sections.flatMap((section) => section.items ?? [])
+        const pinnedItems = allItems.filter((item, index, list) => item.pinned && list.findIndex((candidate) => candidate.id === item.id) === index)
+        const visiblePinned = pinnedItems.filter((item) => matches(item, true))
 
         const allGroups = []
         const groupByOwner = new Map()
@@ -675,19 +837,19 @@ window.__ModuleLoader__.load({
           }
         }
         const rankOf = (item) =>
-          item.needsReview
-            ? item.reviewRank === 0
-              ? 0
-              : 1
-            : item.status === 'running'
-              ? 2
-              : item.status === 'waiting'
+          item.status === 'waiting'
+            ? 0
+            : item.needsReview
+              ? item.reviewRank === 0
+                ? 1
+                : 2
+              : item.status === 'running'
                 ? 3
                 : item.status === 'changed'
                   ? 4
                   : 5
         const visibleGroups = allGroups
-          .map((group) => ({ ...group, items: group.items.filter(matches) }))
+          .map((group) => ({ ...group, items: group.items.filter((item) => matches(item, false)) }))
           .filter((group) => group.items.length > 0)
           .sort((a, b) => {
             const ra = Math.min(...a.items.map(rankOf))
@@ -781,6 +943,7 @@ window.__ModuleLoader__.load({
                   ['waiting', t('filterWaiting')],
                   ['changed', t('filterChanged')],
                   ['review', t('filterReview')],
+                  ['snoozed', `${t('filterSnoozed')}${(stats.snoozed ?? 0) > 0 ? ' ' + stats.snoozed : ''}`],
                 ].map(([value, label]) =>
                   h(
                     'button',
@@ -831,6 +994,29 @@ window.__ModuleLoader__.load({
                     h('span', null, t(SOURCE_KEYS[id])),
                   ),
                 ),
+                Array.isArray(data?.settings?.kimMuted) && data.settings.kimMuted.length > 0
+                  ? h(
+                      'div',
+                      { className: 'md-muted' },
+                      h('span', { className: 'md-muted-title' }, t('mutedKim')),
+                      data.settings.kimMuted.map((entry) =>
+                        h(
+                          'span',
+                          { className: 'md-muted-item', key: 'muted:' + entry.id },
+                          h('span', { className: 'md-muted-name' }, entry.title || entry.id),
+                          h(
+                            'button',
+                            {
+                              className: 'md-minibtn',
+                              type: 'button',
+                              onClick: () => actAttention('unmute-kim', entry.id),
+                            },
+                            t('unmuteKim'),
+                          ),
+                        ),
+                      ),
+                    )
+                  : null,
                 h(
                   'div',
                   { className: 'md-coverage' },
@@ -858,15 +1044,35 @@ window.__ModuleLoader__.load({
             )
           }
 
-          if (filtering && visibleGroups.length === 0) {
+          if (filtering && visibleGroups.length === 0 && visiblePinned.length === 0) {
             body.push(h('div', { className: 'md-empty', key: 'nomatch' }, t('noMatch')))
+          }
+
+          if (visiblePinned.length > 0) {
+            body.push(
+              h(
+                'section',
+                { className: 'md-card md-pinned', key: 'pinned' },
+                h(
+                  'div',
+                  { className: 'md-cardhead' },
+                  h('span', { className: 'md-dot', style: { background: WARN } }),
+                  h('span', { className: 'md-cardtitle' }, t('pinned')),
+                  h('span', { className: 'md-kindchip' }, String(visiblePinned.length)),
+                ),
+                visiblePinned.map((item) => rowFor(item, true)),
+              ),
+            )
           }
 
           for (const group of visibleGroups) {
             const head = group.owner
             const headClickable = Boolean(head && head.jump)
+            const headWaiting = Boolean(head?.waitingOnMe)
             const headStatus = head
-              ? statusTextLabel(t, head.statusText) || statusLabel(t, head.status)
+              ? headWaiting
+                ? t('waitingOnMe')
+                : statusTextLabel(t, head.statusText) || statusLabel(t, head.status)
               : ''
             body.push(
               h(
@@ -878,7 +1084,8 @@ window.__ModuleLoader__.load({
                     className:
                       'md-cardhead' +
                       (headClickable ? ' md-cardhead--click' : '') +
-                      (head?.needsReview ? ' md-cardhead--review' : ''),
+                      (head?.needsReview ? ' md-cardhead--review' : '') +
+                      (headWaiting ? ' md-cardhead--waiting' : ''),
                     role: headClickable ? 'button' : undefined,
                     tabIndex: headClickable ? 0 : undefined,
                     onClick: headClickable ? () => activate(head) : undefined,
@@ -898,8 +1105,10 @@ window.__ModuleLoader__.load({
                   h('span', { className: 'md-cardtitle' }, String(group.title ?? '')),
                   h('span', { className: 'md-kind' }, t(KIND_KEYS[group.kind] ?? 'kindItems')),
                   head?.observedCompletion ? h('span', { className: 'md-kindchip' }, t('observedCompletion')) : null,
+                  headWaiting ? h('span', { className: 'md-kindchip' }, head.waitingKind === 'question' ? t('waitingQuestion') : head.waitingKind === 'approval' ? t('waitingApproval') : t('waitingOnMe')) : null,
                   head?.needsReview ? h('span', { className: 'md-reviewflag' }, t('review')) : null,
                   h('span', { className: 'md-count' }, String(group.items.length)),
+                  head?.summary ? h('span', { className: 'md-summary md-headsummary' }, String(head.summary)) : null,
                   headStatus ? h('span', { className: 'md-scope' }, headStatus) : null,
                   head && head.needsReview
                     ? h(
@@ -915,6 +1124,63 @@ window.__ModuleLoader__.load({
                           },
                         },
                         '✓ ' + t('reviewSeen'),
+                      )
+                    : null,
+                  head
+                    ? h(
+                        'span',
+                        { className: 'md-rowactions' },
+                        head.source !== 'files' && head.source !== 'process'
+                          ? h(
+                              'button',
+                              {
+                                className: 'md-minibtn',
+                                type: 'button',
+                                title: head.pinned ? t('unpin') : t('pin'),
+                                onClick: (event) => {
+                                  event.stopPropagation()
+                                  actAttention(head.pinned ? 'unpin' : 'pin', head.id)
+                                },
+                              },
+                              head.pinned ? t('unpin') : t('pin'),
+                            )
+                          : null,
+                        (head.needsReview || head.status === 'waiting') && !head.waitingOnMe
+                          ? h(
+                              'select',
+                              {
+                                className: 'md-snoozeselect',
+                                defaultValue: '',
+                                title: t('snooze'),
+                                onClick: (event) => event.stopPropagation(),
+                                onChange: (event) => {
+                                  event.stopPropagation()
+                                  const preset = event.currentTarget.value
+                                  event.currentTarget.value = ''
+                                  if (preset) actAttention('snooze', head.id, { preset })
+                                },
+                              },
+                              h('option', { value: '' }, t('snooze') + ' ▾'),
+                              h('option', { value: '30m' }, t('snooze30')),
+                              h('option', { value: '2h' }, t('snooze2h')),
+                              h('option', { value: 'tomorrow-9' }, t('snoozeMorning')),
+                            )
+                          : null,
+                        head.source === 'kim'
+                          ? h(
+                              'button',
+                              {
+                                className: 'md-minibtn',
+                                type: 'button',
+                                title: t('muteKim'),
+                                onClick: (event) => {
+                                  event.stopPropagation()
+                                  actAttention('mute-kim', head.id)
+                                },
+                              },
+                              t('muteKim'),
+                            )
+                          : null,
                       )
                     : null,
                 ),
@@ -1058,12 +1324,16 @@ window.__ModuleLoader__.load({
         const sources = Array.isArray(data?.sources) ? data.sources : []
         const sections = Array.isArray(data?.sections) ? data.sections : []
         const total = stats.items ?? 0
+        const activeTotal = sections.reduce(
+          (count, section) => count + (section.items ?? []).filter((item) => !item.snoozed).length,
+          0,
+        )
         const staleHost =
           typeof data?.version === 'string' && data.version.length > 0 && data.version !== VERSION
         const failedSource = sources.find((source) => source.health?.error)
         const failed = state.status === 'failed' || Boolean(failedSource)
         const failing = failed || staleHost
-        if (total === 0 && !failing) return null
+        if (activeTotal === 0 && !failing) return null
 
         const flag = staleHost
           ? t('islandStaleFlag')
@@ -1085,19 +1355,21 @@ window.__ModuleLoader__.load({
         }
 
         const items = []
-        for (const section of sections) for (const item of section.items ?? []) items.push(item)
+        for (const section of sections) for (const item of section.items ?? []) if (!item.snoozed) items.push(item)
         const rankOf = (item) =>
-          item.needsReview
-            ? item.reviewRank === 0
-              ? 0
-              : 1
-            : item.status === 'running'
-              ? 2
-              : item.status === 'waiting'
-                ? 3
-                : item.status === 'changed'
+          item.pinned
+            ? 0
+            : item.status === 'waiting'
+              ? 1
+              : item.needsReview
+                ? item.reviewRank === 0
+                  ? 2
+                  : 3
+                : item.status === 'running'
                   ? 4
-                  : 5
+                  : item.status === 'changed'
+                    ? 5
+                    : 6
         const groupMap = new Map()
         const groups = []
         for (const item of items) {
@@ -1121,11 +1393,11 @@ window.__ModuleLoader__.load({
         const top = groups.slice(0, 5)
 
         const metrics = []
+        if (stats.waiting) metrics.push(['wait', stats.waiting])
         if (stats.review) metrics.push(['review', stats.review])
         if (stats.executing) metrics.push(['run', stats.executing])
-        if (stats.waiting) metrics.push(['wait', stats.waiting])
         if (metrics.length === 0 && stats.changed) metrics.push(['changed', stats.changed])
-        if (metrics.length === 0) metrics.push(['total', total])
+        if (metrics.length === 0) metrics.push(['total', activeTotal])
 
         const metricLabel = (key) =>
           key === 'review'

@@ -2,6 +2,28 @@
 
 All notable changes to this package. Format follows [Keep a Changelog](https://keepachangelog.com/), versions follow SemVer.
 
+## 0.16.0 - 2026-12-03
+
+### Added
+
+- **DSH waiting**: approvals are folded from the current turn's `approval/asked` / `approval/decided` events; open questions come from the `userQuestions` projection. A blocked Session ranks above review and shows the question or approval summary.
+- **One-line summaries** for review/waiting rows: DSH assistant tail (40 events, cached by `seq`), Codex tail, Claude Code tail, MyFlicker assistant tail, and failed-job exit detail. Antigravity stays blank; Kim/WeChat bodies are never read.
+- **Pin**: up to three tasks (review/waiting/running/idle; files/process excluded) move to a top section and out of their group. Pin survives review marks and re-runs.
+- **Snooze**: 30m / 2h / tomorrow 09:00 local. Snoozed items leave the island and counts, appear only under the Snoozed filter (with a count), and return automatically; new activity clears the snooze. DSH blocking waits cannot be snoozed.
+- **Kim mute**: one click from the Kim row; muted conversations disappear from counts and the desk. The Sources panel lists them and unmutes even when offline.
+- `attention.json` (pins/snoozes with `missingSince`) and `settings.kimMuted`, both 0600 atomic.
+
+### Changed
+
+- Waiting now includes DSH approvals/questions; it ranks above review in the desk, island and snapshot.
+- Reviews exclude snoozed items; bulk "Mark all reviewed" also leaves snoozed items alone.
+- External sources scan concurrently with a cap of four; DSH still runs synchronously first.
+- A failed job now reports `statusText: failed` instead of `completed`.
+
+### Tests
+
+- 196 checks, including DSH waiting end-to-end, snooze/pin override, snooze rejection on blocking waits, new-activity clearing, `missingSince`, external summaries, pinned/snoozed UI states, and muted-source UI.
+
 ## 0.15.0 - 2026-12-03
 
 ### Added
@@ -25,7 +47,7 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 
 ### Tests
 
-- State-machine tests with injected timestamps cover startup idle, running→idle, the 30-second gap, the 30-second DSH floor, goal/subagent exclusions, resume revocation, the 72-hour window, restart loading and on-disk persistence (149 checks).
+- State-machine tests with injected timestamps cover startup idle, running→idle, the 30-second gap, the 30-second DSH floor, goal/subagent exclusions, resume revocation, the 72-hour window, restart loading and on-disk persistence (150 checks).
 
 ## 0.14.1 - 2026-12-02
 

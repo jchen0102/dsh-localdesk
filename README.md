@@ -29,8 +29,17 @@ The generic Application Support discovery source was removed in 0.11.0: it could
 ## The three numbers
 
 - **To review** — task outcomes, inside the last 72 hours and after the first install, until you tick ✓ or press **Mark all reviewed**. Task outcomes are completed goals and Team tasks, external Harness runs observed going `running → idle`, and the latest **failed** shell job per Session + semantic command. Successful and killed jobs never enter the queue. Stored in the plugin's own `reviewed.json` (0600, 30-day TTL).
+- **Waiting on me** — DSH approvals and open questions (read from the session log / `userQuestions` projection), Kim unread conversations, blocked goals and waiting team tasks. DSH waits rank above review, and a live turn blocked on you is never snoozed.
 - **Executing** — real execution state from DSH sessions/jobs/goals/team tasks, the Codex `task_started` marker, Antigravity's run status, Claude Code's recent writes. Process rows do not count here.
-- **Waiting on me** — Kim unread conversations, blocked goals, waiting team tasks. WeChat has no unread source, so it stays at the channel level.
+- **Row summary** — one line (≤60 chars) from the latest assistant message / question / failed exit detail; Antigravity has no safe summary field, so it stays blank. Kim and WeChat message bodies are never read.
+
+### Pin, snooze, and mute
+
+- **Pin** any task row except `files` / `process`; up to three pinned items move to a top section and out of their original group.
+- **Snooze** review/waiting items for 30 minutes, 2 hours, or tomorrow 09:00 local time. Snoozed items leave the island and red-dot counts, and are visible only through the **Snoozed** filter, whose label carries the count. New activity clears the snooze automatically. A DSH approval/question cannot be snoozed.
+- Pin and snooze override each other.
+- **Mute** a Kim conversation from its row; it disappears from counts and the desk. The Sources panel lists muted conversations and can unmute them even while they are offline.
+- Persisted in `attention.json` (pins, snoozes, `missingSince`) and `settings.json` (`kimMuted`), both 0600 and atomic.
 
 ### What counts as a completed Harness task
 
@@ -71,10 +80,11 @@ The panel's **Sources** button turns any source except DSH on or off. Choices pe
 ## Boundaries
 
 - **Metadata only**: titles, states, timestamps, counts. Message bodies are not read.
-- **Writes stay in the plugin's own cache**: `status.json`, `settings.json`, `reviewed.json`, `completions.json`, `open-request`. No Session event is appended and no other app's state changes.
+- **Writes stay in the plugin's own cache**: `status.json`, `settings.json`, `reviewed.json`, `completions.json`, `attention.json`, `open-request`. No Session event is appended and no other app's state changes.
 - **Kim** is read through `mycli kim sessions` only (titles, unread counts, last activity); no `history`/`query`, no SQLCipher access.
 - **Antigravity** is read through a fixed read-only `sqlite3` query against `conversation_summaries.db`.
 - Plugin subprocesses are not sandboxed by DSH, so every command is fixed-argv and allowlisted.
+- External sources scan concurrently with a cap of four; DSH scans synchronously before them.
 - A failing source is isolated: its card shows an error, the rest of the desk keeps rendering.
 
 ## Filtering
@@ -84,7 +94,7 @@ The desk has a search box (title, path, owner, meta, tags) and status chips (All
 ## Layout
 
 - Sources live in `index.js` behind one `Item` contract; the client renders that contract and nothing else.
-- `test/probe.mjs` runs both halves against fixtures and a fake Cordis context: `node test/probe.mjs` (149 checks).
+- `test/probe.mjs` runs both halves against fixtures and a fake Cordis context: `node test/probe.mjs` (196 checks).
 - The Host reports its version through `/state`; if the page is newer than the Host half, the desk says so and asks for a restart instead of silently showing an older source set.
 
 ## Compatibility

@@ -26,12 +26,13 @@ export const name = 'dsh-localdesk'
 
 export const inject = ['webServer', 'connection', 'agents']
 
-const VERSION = '0.15.0'
+const VERSION = '0.16.0'
 const ROUTE = '/dsh-localdesk'
 const STATE_PATH = `${ROUTE}/state`
 const OPEN_PATH = `${ROUTE}/open`
 const SETTINGS_PATH = `${ROUTE}/settings`
 const REVIEW_PATH = `${ROUTE}/review`
+const ATTENTION_PATH = `${ROUTE}/attention`
 
 const TOTAL_BUDGET_MS = 900
 const SOURCE_BUDGET_MS = 500
@@ -69,6 +70,8 @@ const ANTIGRAVITY_DB = path.join(HOME, '.gemini', 'antigravity', 'conversation_s
 const CLAUDE_ROOT = path.join(HOME, '.claude', 'projects')
 const CLAUDE_FILES = 12
 const CLAUDE_HEAD_BYTES = 128 * 1024
+const CLAUDE_TAIL_BYTES = 64 * 1024
+const MYFLICKER_TAIL_BYTES = 64 * 1024
 const CURSOR_ROOT = path.join(HOME, 'Library', 'Application Support', 'Cursor')
 const HARNESSES = [
   { id: 'dsh', label: 'DSH', adapted: true, path: null },
@@ -157,6 +160,12 @@ function makeItem(source, kind, raw) {
   if (meta.length > 0) item.meta = meta
   if (raw.statusText) item.statusText = clip(raw.statusText, 60)
   if (raw.killed === true) item.killed = true
+  if (typeof raw.summary === 'string' && raw.summary.trim()) item.summary = clip(raw.summary.replace(/\s+/g, ' ').trim(), 60)
+  if (raw.waitingOnMe === true) {
+    item.waitingOnMe = true
+    if (raw.waitingKind) item.waitingKind = raw.waitingKind
+    if (typeof raw.waitingCount === 'number') item.waitingCount = raw.waitingCount
+  }
   const tags = (raw.tags ?? []).filter((tag) => typeof tag === 'string').slice(0, 3)
   if (tags.length > 0) item.tags = tags
   if (typeof raw.changedAt === 'number') item.changedAt = raw.changedAt
@@ -166,6 +175,135 @@ function makeItem(source, kind, raw) {
 }
 
 /* ------------------------------------------------------------------ dsh source */
+
+const waitingFolds = new Map()
+const sessionSummaryCache = new Map()
+
+function textBlocks(content) {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return undefined
+  const text = content
+    .filter((block) => block && typeof block === 'object' && typeof block.text === 'string')
+    .map((block) => block.text)
+    .join('\n')
+  return text || undefined
+}
+
+function assistantTextFromEvent(event) {
+  if (event?.type !== 'assistant/message') return undefined
+  const message = event.data?.message ?? event.data?.state?.message ?? event.data
+  return textBlocks(message?.content) ?? (typeof message?.text === 'string' ? message.text : undefined)
+}
+
+export function foldApprovalEvents(pending, events) {
+  let next = Array.isArray(pending) ? pending.slice() : []
+  for (const event of events ?? []) {
+    if (event?.type === 'turn/start' || event?.type === 'turn/end') {
+      next = []
+      continue
+    }
+    if (event?.type === 'approval/asked') {
+      const data = event.data ?? {}
+      next = next.concat([{
+        id: String(data.id ?? ''),
+        toolName: String(data.toolName ?? 'tool'),
+        reason: typeof data.reason === 'string' ? data.reason : undefined,
+        at: typeof event.time === 'number' ? event.time : Date.now(),
+      }])
+      continue
+    }
+    if (event?.type === 'approval/decided') {
+      const id = String(event.data?.id ?? '')
+      next = next.filter((entry) => entry.id !== id)
+    }
+  }
+  return next
+}
+
+function pendingApprovals(session, boundary) {
+  if (!boundary || boundary.openTurnStartSeq === null || boundary.openTurnStartSeq === undefined) return []
+  const from = Number(boundary.openTurnStartSeq)
+  const seq = Number(session.seq) || 0
+  const key = String(session.id)
+  const cached = waitingFolds.get(key)
+  if (cached && cached.seq === seq && cached.from === from) return cached.pending
+  let events = []
+  try {
+    events = session.snapshotEvents(from)
+  } catch {}
+  const pending = foldApprovalEvents([], events)
+  waitingFolds.set(key, { seq, from, pending })
+  if (waitingFolds.size > 200) waitingFolds.clear()
+  return pending
+}
+
+function openQuestions(ctx, session) {
+  try {
+    const projections = ctx.get('sessionProjections')
+    const snapshot = projections?.snapshot?.(session, ['userQuestions'])
+    const active = snapshot?.values?.userQuestions?.active
+    if (!Array.isArray(active)) return []
+    return active.map((entry) => {
+      const questions = Array.isArray(entry?.questions) ? entry.questions : []
+      return {
+        callId: String(entry?.callId ?? ''),
+        text: typeof questions[0]?.question === 'string' ? questions[0].question : undefined,
+        count: questions.length,
+      }
+    })
+  } catch {
+    return []
+  }
+}
+
+export function readDshWaiting(ctx, session, boundary) {
+  const approvals = pendingApprovals(session, boundary)
+  const questions = openQuestions(ctx, session)
+  const count = approvals.length + questions.length
+  if (count === 0) return undefined
+  const firstQuestion = questions.find((entry) => entry.text)?.text
+  const firstApproval = approvals[0]
+  const summary = firstQuestion ?? firstApproval?.reason ?? (firstApproval ? `等待批准 ${firstApproval.toolName}` : undefined)
+  const kind = questions.length > 0 && approvals.length > 0 ? 'mixed' : questions.length > 0 ? 'question' : 'approval'
+  return { count, kind, summary: summary ? clip(summary.replace(/\s+/g, ' ').trim(), 60) : undefined }
+}
+
+export function lastAssistantText(ctx, session) {
+  const key = String(session.id)
+  const seq = Number(session.seq) || 0
+  const cached = sessionSummaryCache.get(key)
+  if (cached && cached.seq === seq) return cached.text
+  let text
+  try {
+    const events = session.snapshotEvents(Math.max(0, seq - 40))
+    for (let index = events.length - 1; index >= 0; index -= 1) {
+      const candidate = assistantTextFromEvent(events[index])
+      if (candidate && candidate.trim()) {
+        text = candidate
+        break
+      }
+    }
+  } catch {}
+  if (!text) {
+    try {
+      const projections = ctx.get('sessionProjections')
+      const snapshot = projections?.snapshot?.(session, ['turnOutline'])
+      const turns = snapshot?.values?.turnOutline?.turns
+      if (Array.isArray(turns)) {
+        for (let index = turns.length - 1; index >= 0; index -= 1) {
+          if (typeof turns[index]?.response === 'string' && turns[index].response.trim()) {
+            text = turns[index].response
+            break
+          }
+        }
+      }
+    } catch {}
+  }
+  const summary = text ? clip(text.replace(/\s+/g, ' ').trim(), 60) : undefined
+  sessionSummaryCache.set(key, { seq, text: summary })
+  if (sessionSummaryCache.size > 200) sessionSummaryCache.clear()
+  return summary
+}
 
 function readSession(ctx, agent) {
   const session = agent.session
@@ -203,6 +341,8 @@ function readSession(ctx, agent) {
 
   const header = session.header ?? {}
   const working = Boolean(boundary && boundary.openTurnStartSeq !== null)
+  const waiting = readDshWaiting(ctx, session, boundary)
+  const summary = lastAssistantText(ctx, session)
   return {
     sessionId: key,
     label: baseName(header.cwd) ?? shortId(key),
@@ -216,6 +356,8 @@ function readSession(ctx, agent) {
     turn: boundary && typeof boundary.lastTurn === 'number' ? boundary.lastTurn : 0,
     model,
     lastEventAt,
+    waiting,
+    summary,
   }
 }
 
@@ -325,6 +467,10 @@ function collectJobs(ctx, agents, labels) {
       subtitle: owner === undefined ? undefined : labels.get(owner),
       status: outcome,
       statusText: outcome === 'failed' ? 'failed' : view.status === 'running' ? undefined : view.status,
+      summary:
+        outcome === 'failed'
+          ? clip(String(view.detail ?? 'exit code != 0').replace(/\s+/g, ' ').trim(), 60)
+          : undefined,
       meta: cleanMeta([
         view.progress ? clip(view.progress, 80) : '',
         typeof view.output?.total === 'number' && view.output.total > 0 ? `${view.output.total} B` : '',
@@ -502,6 +648,10 @@ async function scanDsh(ctx, now) {
       ]),
       changedAt: session.lastEventAt,
       tags: session.origin === 'subagent' ? ['subagent'] : [],
+      waitingOnMe: Boolean(session.waiting?.count),
+      waitingKind: session.waiting?.kind,
+      waitingCount: session.waiting?.count,
+      summary: session.waiting?.summary ?? session.summary,
       jump: { kind: 'dsh-session', sessionId: session.sessionId },
     }))
 
@@ -637,10 +787,20 @@ async function scanAntigravity(ctx, now, signal) {
 
 /* --------------------------------------------------------------- claude source */
 
+const claudeCache = new Map()
+
+function claudeAssistantText(record) {
+  if (record?.type !== 'assistant' || record?.message?.role !== 'assistant') return undefined
+  return textBlocks(record.message.content)
+}
+
 function claudeFacts(entry) {
+  const cached = claudeCache.get(entry.file)
+  if (cached && cached.size === entry.size && cached.mtime === entry.mtime) return cached
   let text
   let cwd
   let sessionId
+  let summary
   try {
     const head = readSlice(entry.file, 0, Math.min(entry.size, CLAUDE_HEAD_BYTES))
     for (const line of head.split('\n').slice(0, 200)) {
@@ -664,7 +824,35 @@ function claudeFacts(entry) {
       if (typeof part === 'string' && part.trim()) text = part.replace(/\s+/g, ' ').trim()
     }
   } catch {}
-  return { text, cwd, sessionId: sessionId ?? path.basename(entry.file, '.jsonl') }
+  try {
+    const start = Math.max(0, entry.size - CLAUDE_TAIL_BYTES)
+    const tail = readSlice(entry.file, start, entry.size - start)
+    const lines = tail.split('\n')
+    for (let index = lines.length - 1; index >= 0; index -= 1) {
+      let record
+      try {
+        record = JSON.parse(lines[index])
+      } catch {
+        continue
+      }
+      const candidate = claudeAssistantText(record)
+      if (candidate && candidate.trim()) {
+        summary = candidate
+        break
+      }
+    }
+  } catch {}
+  const facts = {
+    size: entry.size,
+    mtime: entry.mtime,
+    text,
+    cwd,
+    sessionId: sessionId ?? path.basename(entry.file, '.jsonl'),
+    summary,
+  }
+  claudeCache.set(entry.file, facts)
+  if (claudeCache.size > 200) claudeCache.clear()
+  return facts
 }
 
 function scanClaude(now) {
@@ -680,6 +868,7 @@ function scanClaude(now) {
         : `${baseName(facts.cwd) ?? 'Claude Code'} · ${dayClock(entry.mtime)}`,
       subtitle: facts.cwd,
       status,
+      summary: facts.summary,
       meta: cleanMeta(['Claude Code']),
       changedAt: entry.mtime,
     }
@@ -739,6 +928,7 @@ async function refreshKim(ctx, signal) {
 
 let myflickerCache = { at: 0, running: false }
 let myflickerTitleCache = new Map()
+let myflickerSummaryCache = new Map()
 
 /** First real user message from the session cache; system reminders stripped. */
 function myflickerTitle(root, newest) {
@@ -773,6 +963,41 @@ function myflickerTitle(root, newest) {
   if (myflickerTitleCache.size > 200) myflickerTitleCache.clear()
   myflickerTitleCache.set(root, { newest, title })
   return title
+}
+
+function myflickerSummary(root) {
+  const file = path.join(root, 'message', 'cache.jsonl')
+  let stat
+  try {
+    stat = fs.statSync(file)
+  } catch {
+    return undefined
+  }
+  const cached = myflickerSummaryCache.get(root)
+  if (cached && cached.size === stat.size && cached.mtime === stat.mtimeMs) return cached.summary
+  let summary
+  try {
+    const start = Math.max(0, stat.size - MYFLICKER_TAIL_BYTES)
+    const tail = readSlice(file, start, stat.size - start)
+    const lines = tail.split('\n')
+    for (let index = lines.length - 1; index >= 0; index -= 1) {
+      let record
+      try {
+        record = JSON.parse(lines[index])
+      } catch {
+        continue
+      }
+      if (record?.role !== 'assistant') continue
+      const candidate = textBlocks(record.content)
+      if (candidate && candidate.trim()) {
+        summary = candidate
+        break
+      }
+    }
+  } catch {}
+  myflickerSummaryCache.set(root, { size: stat.size, mtime: stat.mtimeMs, summary })
+  if (myflickerSummaryCache.size > 200) myflickerSummaryCache.clear()
+  return summary
 }
 
 function readHead(file, length) {
@@ -871,6 +1096,7 @@ async function scanMyFlicker(ctx, now, signal) {
       title: myflickerTitle(row.root, row.newest) || `${baseName(cwd) || `MyFlicker ${shortId(row.id)}`} · ${dayClock(row.newest || now)}`,
       subtitle: cwd,
       status,
+      summary: myflickerSummary(row.root),
       meta: cleanMeta(['Claude']),
       changedAt: row.newest || undefined,
       jump: { kind: 'app', app: 'MyFlicker' },
@@ -936,13 +1162,25 @@ function firstJsonLine(text) {
 const CODEX_MARKERS = new Set(['task_started', 'task_complete', 'turn_aborted'])
 
 /** Last record and last task marker inside one rollout file, read from its tail. */
+function codexAssistantText(record) {
+  const payload = record?.payload
+  if (record?.type === 'response_item' && payload?.type === 'message' && payload?.role === 'assistant') {
+    return textBlocks(payload.content)
+  }
+  if (record?.type === 'event_msg' && payload?.type === 'agent_message') {
+    return textBlocks(payload.content) ?? (typeof payload.message === 'string' ? payload.message : undefined)
+  }
+  return undefined
+}
+
 function readCodexTail(file, size) {
   const start = Math.max(0, size - CODEX_TAIL_BYTES)
   const text = readSlice(file, start, size - start)
   const lines = text.split('\n').filter((line) => line.trim().length > 0)
   let last
   let marker
-  for (let index = lines.length - 1; index >= 0 && (!last || !marker); index -= 1) {
+  let lastAssistant
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
     let record
     try {
       record = JSON.parse(lines[index])
@@ -952,8 +1190,13 @@ function readCodexTail(file, size) {
     if (!last) last = record
     const payloadType = record?.payload?.type
     if (!marker && record?.type === 'event_msg' && CODEX_MARKERS.has(payloadType)) marker = payloadType
+    if (!lastAssistant) {
+      const text = codexAssistantText(record)
+      if (text && text.trim()) lastAssistant = text
+    }
+    if (last && marker && lastAssistant) break
   }
-  return { last, marker }
+  return { last, marker, lastAssistant }
 }
 
 function firstCodexUserText(text) {
@@ -989,7 +1232,7 @@ function codexFacts(entry) {
     if (record?.type === 'session_meta' && record.payload) sessionMeta = record.payload
     firstUserText = firstCodexUserText(head)
   } catch {}
-  const { last, marker } = readCodexTail(entry.file, entry.size)
+  const { last, marker, lastAssistant } = readCodexTail(entry.file, entry.size)
   const stamp = Date.parse(last?.timestamp ?? '')
   const facts = {
     size: entry.size,
@@ -1003,6 +1246,7 @@ function codexFacts(entry) {
     changedAt: Number.isFinite(stamp) ? stamp : entry.mtime,
     marker,
     firstUserText,
+    summary: lastAssistant,
   }
   codexCache.set(entry.file, facts)
   if (codexCache.size > 200) codexCache.clear()
@@ -1024,6 +1268,7 @@ function scanCodex(now) {
         : `${baseName(facts.cwd) ?? shortId(facts.sessionId)} · ${dayClock(facts.changedAt)}`,
       subtitle: facts.cwd,
       status,
+      summary: facts.summary,
       meta: cleanMeta([
         typeof facts.ordinal === 'number' ? `${facts.ordinal} events` : '',
         facts.cliVersion ? `cli ${facts.cliVersion}` : '',
@@ -1195,7 +1440,7 @@ function sourceList(ctx) {
         fs.existsSync(MYCLI)
           ? { available: true, confidence: 'medium', evidence: displayPath(MYCLI) }
           : { available: false, confidence: 'low', evidence: 'no mycli' },
-      scan: () => kimCache.items,
+      scan: () => kimCache.items.filter((item) => !kimMuted.some((muted) => muted.id === item.key)),
     },
     {
       id: 'myflicker',
@@ -1260,13 +1505,28 @@ function sourceList(ctx) {
 /** Keep the always-on-top helper fed; only our own cache dir is written. */
 let snapshotJSON = ''
 
-function loadSourceSettings() {
+function loadSettingsFile() {
   try {
     const raw = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'))
-    return raw && typeof raw.sources === 'object' && raw.sources !== null ? raw.sources : {}
+    return {
+      sources: raw && typeof raw.sources === 'object' && raw.sources !== null ? raw.sources : {},
+      kimMuted: Array.isArray(raw?.kimMuted)
+        ? raw.kimMuted
+            .filter((entry) => entry && typeof entry.id === 'string')
+            .map((entry) => ({
+              id: String(entry.id),
+              title: typeof entry.title === 'string' ? entry.title : String(entry.id),
+              at: typeof entry.at === 'number' ? entry.at : Date.now(),
+            }))
+        : [],
+    }
   } catch {
-    return {}
+    return { sources: {}, kimMuted: [] }
   }
+}
+
+function loadSourceSettings() {
+  return loadSettingsFile().sources
 }
 
 const REVIEWED_FILE = path.join(SNAPSHOT_DIR, 'reviewed.json')
@@ -1341,6 +1601,178 @@ function saveCompletionsFile(file, entries, now = Date.now()) {
 
 let completionEntries = loadCompletionsFile(COMPLETIONS_FILE, Date.now())
 let completionObservations = {}
+
+
+const ATTENTION_FILE = path.join(SNAPSHOT_DIR, 'attention.json')
+const ATTENTION_VERSION = 1
+const MAX_PINS = 3
+const PIN_STALE_MS = 7 * 24 * 60 * 60 * 1000
+const SNOOZE_PRESETS = new Set(['30m', '2h', 'tomorrow-9'])
+
+export function loadAttentionFile(file = ATTENTION_FILE, now = Date.now()) {
+  try {
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8'))
+    const pinned = []
+    for (const entry of Array.isArray(raw?.pinned) ? raw.pinned : []) {
+      const item =
+        typeof entry === 'string'
+          ? { id: entry, at: now, missingSince: null }
+          : entry && typeof entry.id === 'string'
+            ? {
+                id: String(entry.id),
+                at: typeof entry.at === 'number' ? entry.at : now,
+                missingSince: typeof entry.missingSince === 'number' ? entry.missingSince : null,
+              }
+            : null
+      if (!item || pinned.some((pin) => pin.id === item.id)) continue
+      pinned.push(item)
+    }
+    const snoozed = {}
+    const source = raw && typeof raw.snoozed === 'object' && raw.snoozed !== null ? raw.snoozed : {}
+    for (const [id, value] of Object.entries(source)) {
+      const until = typeof value === 'number' ? value : value?.until
+      if (typeof until !== 'number' || until <= now) continue
+      snoozed[id] = {
+        until,
+        setAt: typeof value?.setAt === 'number' ? value.setAt : now,
+        setCount: typeof value?.setCount === 'number' ? value.setCount : undefined,
+      }
+    }
+    return { pinned: pinned.slice(0, MAX_PINS), snoozed }
+  } catch {
+    return { pinned: [], snoozed: {} }
+  }
+}
+
+function saveAttentionFile(file = ATTENTION_FILE, state = attentionState) {
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+  const tmp = `${file}.${process.pid}.tmp`
+  fs.writeFileSync(tmp, JSON.stringify({ version: ATTENTION_VERSION, ...state }), { mode: 0o600 })
+  fs.renameSync(tmp, file)
+}
+
+let attentionState = loadAttentionFile()
+
+export function snoozeUntilFor(preset, now = Date.now()) {
+  if (preset === '30m') return now + 30 * 60 * 1000
+  if (preset === '2h') return now + 2 * 60 * 60 * 1000
+  if (preset !== 'tomorrow-9') return undefined
+  const date = new Date(now)
+  const target = new Date(date)
+  target.setHours(9, 0, 0, 0)
+  if (date.getHours() >= 9) target.setDate(target.getDate() + 1)
+  return target.getTime()
+}
+
+function clearSnooze(id) {
+  if (!attentionState.snoozed[id]) return false
+  delete attentionState.snoozed[id]
+  return true
+}
+
+function clearPin(id) {
+  const before = attentionState.pinned.length
+  attentionState.pinned = attentionState.pinned.filter((pin) => pin.id !== id)
+  return attentionState.pinned.length !== before
+}
+
+function pinItem(id) {
+  if (attentionState.pinned.some((pin) => pin.id === id)) return attentionState.pinned
+  attentionState.pinned.push({ id, at: Date.now(), missingSince: null })
+  return attentionState.pinned
+}
+
+function countOfAttention(item) {
+  if (typeof item.waitingCount === 'number') return item.waitingCount
+  const match = String(item.statusText ?? '').match(/^(\d+)\s*未读/)
+  return match ? Number(match[1]) : 1
+}
+
+export function snoozeClearedByActivity(item, snooze, now) {
+  if (!snooze) return false
+  if (snooze.until <= now) return true
+  const newCount = countOfAttention(item)
+  const oldCount = typeof snooze.setCount === 'number' ? snooze.setCount : newCount
+  const newerChanged = typeof item.changedAt === 'number' && item.changedAt > snooze.setAt
+  return Boolean((item.needsReview || item.waitingOnMe) && (newCount > oldCount || newerChanged))
+}
+
+function clearSnoozeForActivity(item, now) {
+  const snooze = attentionState.snoozed[item.id]
+  if (!snooze) return false
+  if (!snoozeClearedByActivity(item, snooze, now)) return false
+  delete attentionState.snoozed[item.id]
+  return true
+}
+
+function applyAttention(rawItems, now) {
+  const byId = new Map(rawItems.map((item) => [item.id, item]))
+  let changed = false
+  const nextPins = []
+  for (const pin of attentionState.pinned) {
+    const item = byId.get(pin.id)
+    if (item) {
+      if (pin.missingSince !== null) {
+        pin.missingSince = null
+        changed = true
+      }
+      item.pinned = true
+      nextPins.push(pin)
+      continue
+    }
+    if (typeof pin.missingSince !== 'number') {
+      pin.missingSince = now
+      changed = true
+    }
+    if (now - pin.missingSince < PIN_STALE_MS) {
+      nextPins.push(pin)
+    } else {
+      changed = true
+    }
+  }
+  if (nextPins.length !== attentionState.pinned.length) {
+    attentionState.pinned = nextPins
+    changed = true
+  }
+  for (const item of rawItems) {
+    if (item.pinned) clearSnooze(item.id) && (changed = true)
+  }
+  for (const [id, snooze] of Object.entries(attentionState.snoozed)) {
+    const item = byId.get(id)
+    if (!item) {
+      delete attentionState.snoozed[id]
+      changed = true
+      continue
+    }
+    if (snooze.until <= now) {
+      delete attentionState.snoozed[id]
+      changed = true
+      continue
+    }
+    if (item.pinned) {
+      delete attentionState.snoozed[id]
+      changed = true
+      continue
+    }
+    if (!item.needsReview && !item.waitingOnMe) {
+      delete attentionState.snoozed[id]
+      changed = true
+      continue
+    }
+    if (clearSnoozeForActivity(item, now)) {
+      changed = true
+      continue
+    }
+    item.snoozed = true
+    item.snoozedUntil = snooze.until
+  }
+  if (changed) {
+    try {
+      saveAttentionFile()
+    } catch {}
+  }
+  return changed
+}
 
 /**
  * Observe raw harness statuses and record only transitions that happened while
@@ -1466,6 +1898,12 @@ function reviewRankFor(item) {
   return 1
 }
 
+function applyWaitingStatus(items) {
+  for (const item of items) {
+    if (item.source === 'dsh' && item.kind === 'session' && item.waitingOnMe) item.status = 'waiting'
+  }
+}
+
 function needsReview(item, now, latestJobs) {
   if (item.source === 'dsh' && item.kind === 'job') {
     // Shell jobs are execution detail: only the latest failed outcome of a
@@ -1484,7 +1922,9 @@ function needsReview(item, now, latestJobs) {
   return typeof at !== 'number' || item.changedAt > at
 }
 
-let sourceSettings = loadSourceSettings()
+let settingsState = loadSettingsFile()
+let sourceSettings = settingsState.sources
+let kimMuted = settingsState.kimMuted
 
 function sourceEnabled(id) {
   return id === 'dsh' || sourceSettings[id] !== false
@@ -1494,7 +1934,7 @@ function saveSourceSettings() {
   try {
     fs.mkdirSync(SNAPSHOT_DIR, { recursive: true, mode: 0o700 })
     const tmp = `${SETTINGS_FILE}.${process.pid}.tmp`
-    fs.writeFileSync(tmp, JSON.stringify({ sources: sourceSettings }), { mode: 0o600 })
+    fs.writeFileSync(tmp, JSON.stringify({ sources: sourceSettings, kimMuted }), { mode: 0o600 })
     fs.renameSync(tmp, SETTINGS_FILE)
   } catch {}
 }
@@ -1504,6 +1944,7 @@ function writeSnapshot(state) {
     const items = []
     for (const section of state.sections) {
       for (const item of section.items) {
+        if (item.snoozed) continue
         items.push({
           id: item.id,
           title: item.title,
@@ -1515,6 +1956,13 @@ function writeSnapshot(state) {
           needsReview: item.needsReview === true,
           reviewRank: item.reviewRank,
           observedCompletion: item.observedCompletion === true,
+          summary: item.summary,
+          waitingOnMe: item.waitingOnMe === true,
+          waitingKind: item.waitingKind,
+          waitingCount: item.waitingCount,
+          pinned: item.pinned === true,
+          snoozed: item.snoozed === true,
+          snoozedUntil: item.snoozedUntil,
           ownerId: item.ownerId,
           ownerTitle: item.ownerTitle,
           ownerKind: item.ownerKind,
@@ -1523,17 +1971,19 @@ function writeSnapshot(state) {
       }
     }
     const rank = (item) =>
-      item.needsReview
-        ? item.reviewRank === 0
-          ? 0
-          : 1
-        : item.status === 'running'
-          ? 2
-          : item.status === 'waiting'
-            ? 3
-            : item.status === 'changed'
+      item.pinned
+        ? 0
+        : item.status === 'waiting'
+          ? 1
+          : item.needsReview
+            ? item.reviewRank === 0
+              ? 2
+              : 3
+            : item.status === 'running'
               ? 4
-              : 5
+              : item.status === 'changed'
+                ? 5
+                : 6
     items.sort((a, b) => rank(a) - rank(b) || (b.changedAt ?? 0) - (a.changedAt ?? 0))
     items.length = Math.min(items.length, SNAPSHOT_ITEMS)
     const payload = {
@@ -1593,9 +2043,9 @@ async function readStateInner(ctx) {
   const now = started
   const deadline = started + TOTAL_BUDGET_MS
   const sources = sourceList(ctx)
-  const reports = []
+  const reports = new Array(sources.length)
 
-  for (const source of sources) {
+  const scanOne = async (source, index) => {
     const sourceStarted = Date.now()
     const controller = new AbortController()
     let probe = { available: true, confidence: 'unknown' }
@@ -1626,7 +2076,7 @@ async function readStateInner(ctx) {
       const kind = item.kind ?? source.id
       return makeItem(source.id, kind, item)
     })
-    reports.push({
+    reports[index] = {
       meta: {
         id: source.id,
         kind: source.kind,
@@ -1643,8 +2093,22 @@ async function readStateInner(ctx) {
         },
       },
       items: normalized,
-    })
+    }
   }
+
+  for (let index = 0; index < sources.length; index += 1) {
+    if (sources[index].id === 'dsh') await scanOne(sources[index], index)
+  }
+  const external = sources.map((source, index) => ({ source, index })).filter(({ source }) => source.id !== 'dsh')
+  let nextSource = 0
+  const workers = Array.from({ length: Math.min(4, external.length) }, async () => {
+    while (nextSource < external.length) {
+      const task = external[nextSource]
+      nextSource += 1
+      await scanOne(task.source, task.index)
+    }
+  })
+  await Promise.all(workers)
 
   const rawItems = reports.flatMap((report) => report.items)
   const goalSessions = new Set()
@@ -1668,6 +2132,7 @@ async function readStateInner(ctx) {
     } catch {}
   }
   applyObservedCompletions(rawItems, completionEntries, now)
+  applyWaitingStatus(rawItems)
 
   const latestJobs = new Map()
   for (const item of rawItems) {
@@ -1690,6 +2155,7 @@ async function readStateInner(ctx) {
     delete item.rawChangedAt
     item.reviewRank = reviewRankFor(item)
   }
+  applyAttention(rawItems, now)
 
   const sections = []
   const itemsById = new Map()
@@ -1703,17 +2169,19 @@ async function readStateInner(ctx) {
     if (items.length === 0) continue
     items.sort((a, b) => {
       const rank = (item) =>
-        item.needsReview
-          ? item.reviewRank === 0
-            ? 0
-            : 1
-          : item.status === 'running'
-            ? 2
-            : item.status === 'waiting'
-              ? 3
-              : item.status === 'scheduled'
+        item.pinned
+          ? 0
+          : item.status === 'waiting'
+            ? 1
+            : item.needsReview
+              ? item.reviewRank === 0
+                ? 2
+                : 3
+              : item.status === 'running'
                 ? 4
-                : 5
+                : item.status === 'scheduled'
+                  ? 5
+                  : 6
       if (rank(a) !== rank(b)) return rank(a) - rank(b)
       return (b.changedAt ?? 0) - (a.changedAt ?? 0)
     })
@@ -1767,9 +2235,12 @@ async function readStateInner(ctx) {
     }
   }
   const recentlyChanged = rawItems.filter((item) => item.status === 'changed').length
-  const pendingReview = rawItems.filter((item) => item.needsReview).length
+  const pendingReview = rawItems.filter((item) => item.needsReview && !item.snoozed).length
+  const snoozed = rawItems.filter((item) => item.snoozed).length
+  const pinned = rawItems.filter((item) => item.pinned).length
   const executing = rawItems.filter((item) => item.status === 'running' && item.source !== 'process').length
   const apps = rawItems.filter((item) => item.status === 'running' && item.source === 'process').length
+  const waiting = rawItems.filter((item) => item.status === 'waiting' && !item.snoozed).length
   const okSources = reports.filter((report) => report.meta.health.status !== 'error').length
 
   const snapshotSource = {
@@ -1779,9 +2250,11 @@ async function readStateInner(ctx) {
       running: rawItems.filter((item) => item.status === 'running').length,
       executing,
       apps,
-      waiting: rawItems.filter((item) => item.status === 'waiting').length,
+      waiting,
       changed: recentlyChanged,
       review: pendingReview,
+      snoozed,
+      pinned,
     },
   }
   writeSnapshot(snapshotSource)
@@ -1806,7 +2279,7 @@ async function readStateInner(ctx) {
   return {
     version: VERSION,
     generatedAt: Date.now(),
-    settings: { sources: settings },
+    settings: { sources: settings, kimMuted },
     harnesses,
     deskRequestAt,
     now,
@@ -1819,6 +2292,8 @@ async function readStateInner(ctx) {
       waiting: rawItems.filter((item) => item.status === 'waiting').length,
       changed: recentlyChanged,
       review: pendingReview,
+      snoozed,
+      pinned,
       sourcesOk: okSources,
       sourcesTotal: reports.length,
     },
@@ -1951,7 +2426,68 @@ export function apply(ctx) {
               sourceSettings = { ...sourceSettings, [source]: body.enabled }
               saveSourceSettings()
               invalidateState()
-              return sendJson(res, 200, { ok: true, sources: sourceSettings })
+              return sendJson(res, 200, { ok: true, sources: sourceSettings, kimMuted })
+            }
+            if (path === ATTENTION_PATH) {
+              if ((req.method ?? 'GET') !== 'POST') return sendJson(res, 405, { error: 'method not allowed' })
+              let body
+              try {
+                body = JSON.parse(await readBody(req, 4096))
+              } catch {
+                return sendJson(res, 400, { error: 'invalid body' })
+              }
+              const action = String(body?.action ?? '')
+              const id = String(body?.id ?? '')
+              if (!id && action !== 'unmute-kim') return sendJson(res, 400, { error: 'invalid id' })
+              if (action === 'unmute-kim') {
+                const before = kimMuted.length
+                kimMuted = kimMuted.filter((entry) => entry.id !== id)
+                if (kimMuted.length !== before) saveSourceSettings()
+                invalidateState()
+                return sendJson(res, 200, { ok: true, kimMuted })
+              }
+              const state = await readState(ctx)
+              const item = state.sections.flatMap((section) => section.items).find((candidate) => candidate.id === id)
+              if (!item) return sendJson(res, 400, { error: 'unknown item' })
+              if (action === 'pin') {
+                if (item.source === 'files' || item.source === 'process') return sendJson(res, 400, { error: 'not pinnable' })
+                if (!attentionState.pinned.some((pin) => pin.id === id) && attentionState.pinned.length >= MAX_PINS) {
+                  return sendJson(res, 400, { error: 'pin limit' })
+                }
+                clearSnooze(id)
+                pinItem(id)
+                saveAttentionFile()
+              } else if (action === 'unpin') {
+                clearPin(id)
+                saveAttentionFile()
+              } else if (action === 'snooze') {
+                if (!item.needsReview && item.status !== 'waiting') return sendJson(res, 400, { error: 'not snoozable' })
+                if (item.waitingOnMe) return sendJson(res, 400, { error: 'blocking question cannot be snoozed' })
+                const preset = String(body?.preset ?? '')
+                if (!SNOOZE_PRESETS.has(preset)) return sendJson(res, 400, { error: 'invalid preset' })
+                const until = snoozeUntilFor(preset)
+                clearPin(id)
+                attentionState.snoozed[id] = {
+                  until,
+                  setAt: Date.now(),
+                  setCount: countOfAttention(item),
+                }
+                saveAttentionFile()
+              } else if (action === 'unsnooze') {
+                clearSnooze(id)
+                saveAttentionFile()
+              } else if (action === 'mute-kim') {
+                if (item.source !== 'kim') return sendJson(res, 400, { error: 'not kim' })
+                const key = String(item.title ?? '')
+                if (key && !kimMuted.some((entry) => entry.id === key)) {
+                  kimMuted = kimMuted.concat([{ id: key, title: key, at: Date.now() }])
+                  saveSourceSettings()
+                }
+              } else {
+                return sendJson(res, 400, { error: 'unknown action' })
+              }
+              invalidateState()
+              return sendJson(res, 200, { ok: true, pinned: attentionState.pinned, snoozed: attentionState.snoozed, kimMuted })
             }
             if (path === REVIEW_PATH) {
               if ((req.method ?? 'GET') !== 'POST') return sendJson(res, 405, { error: 'method not allowed' })
@@ -1966,7 +2502,7 @@ export function apply(ctx) {
                 const state = await readState(ctx)
                 const at = Date.now()
                 for (const section of state.sections) {
-                  for (const item of section.items) if (item.needsReview) reviewState.items[item.id] = at
+                  for (const item of section.items) if (item.needsReview && !item.snoozed) reviewState.items[item.id] = at
                 }
                 saveReviewState()
                 invalidateState()
