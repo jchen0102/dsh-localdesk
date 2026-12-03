@@ -170,8 +170,9 @@ const jobsService = {
         kind: 'bash',
         label: 'pnpm build',
         owner: 'sess-alpha-0001',
-        status: 'failed',
+        status: 'completed',
         progress: '',
+        detail: 'exit code: 1',
         startedAt: now - 7200000,
         finishedAt: now - 3600000,
         exitCode: 1,
@@ -199,6 +200,32 @@ const jobsService = {
         startedAt: now - 2 * 3600000,
         finishedAt: now - 3600000,
         output: { total: 100, earliest: 0 },
+      },
+      {
+        id: 'bash-job-5',
+        kind: 'bash',
+        label: 'npm login',
+        owner: 'sess-alpha-0001',
+        status: 'completed',
+        progress: '',
+        detail: 'signal: SIGTERM',
+        startedAt: now - 3 * 3600000,
+        finishedAt: now - 2 * 3600000,
+        exitCode: 143,
+        output: { total: 10, earliest: 0 },
+      },
+      {
+        id: 'bash-job-6',
+        kind: 'bash',
+        label: 'npm login',
+        owner: 'sess-alpha-0001',
+        status: 'completed',
+        progress: '',
+        detail: 'exit code: 1',
+        startedAt: now - 5 * 3600000,
+        finishedAt: now - 4 * 3600000,
+        exitCode: 1,
+        output: { total: 10, earliest: 0 },
       },
     ]
   },
@@ -361,7 +388,7 @@ check(
   ['dsh:session', 'dsh:job', 'dsh:schedule', 'dsh:goal', 'dsh:team-task', 'codex:codex', 'claude:claude', 'myflicker:session', 'wechat:channel', 'files:file', 'process:process'].every((id) => sectionIds.includes(id)),
   sectionIds.join(','),
 )
-check('stats items counted', state.stats.items === 19, JSON.stringify(state.stats))
+check('stats items counted', state.stats.items === 21, JSON.stringify(state.stats))
 check('stats running counted', state.stats.running === 8, JSON.stringify(state.stats))
 check('stats executing excludes app processes', state.stats.executing === 6, JSON.stringify(state.stats))
 check('stats apps counted separately', state.stats.apps === 2, JSON.stringify(state.stats))
@@ -422,6 +449,10 @@ const jobItems = state.sections.find((section) => section.id === 'dsh:job')?.ite
 check('running job is not reviewable', jobItems.find((item) => item.title === 'pnpm -r test')?.needsReview === false, JSON.stringify(jobItems))
 check('failed job is reviewable', jobItems.find((item) => item.title === 'pnpm build')?.needsReview === true, JSON.stringify(jobItems))
 check('a later success suppresses an older failure', jobItems.filter((item) => item.title === 'pnpm lint').every((item) => !item.needsReview), JSON.stringify(jobItems))
+check('a non-zero completed job is failed', jobItems.find((item) => item.title === 'pnpm build')?.status === 'failed', JSON.stringify(jobItems.find((item) => item.title === 'pnpm build')))
+const loginJobs = jobItems.filter((item) => item.title === 'npm login')
+check('a killed job never enters review', loginJobs.some((item) => item.killed && item.status === 'done' && !item.needsReview), JSON.stringify(loginJobs))
+check('an older failure survives a killed retry', loginJobs.some((item) => item.status === 'failed' && item.needsReview === true), JSON.stringify(loginJobs))
 
 const claudeItems = state.sections.find((section) => section.id === 'claude:claude')?.items ?? []
 check('claude session listed', claudeItems.some((item) => item.title === 'claude demo task'), JSON.stringify(claudeItems.map((item) => item.title)))
@@ -534,6 +565,10 @@ check('job title extracts a curl host', jobTitle({ label: 'cd /x && for i in $(s
 check('job title unwraps script/npm login', jobTitle({ label: 'cd /x && rm -f /tmp/a && script -q /dev/null npm login' }) === 'npm login', jobTitle({ label: 'cd /x && rm -f /tmp/a && script -q /dev/null npm login' }))
 check('job title picks the last npm action', jobTitle({ label: 'for i in 1; do npm whoami; npm publish; done' }) === 'npm publish', jobTitle({ label: 'for i in 1; do npm whoami; npm publish; done' }))
 check('job title never returns a raw loop', !jobTitle({ label: 'for i in $(seq 1 90); do echo hi; sleep 1; done' }).startsWith('for '), jobTitle({ label: 'for i in $(seq 1 90); do echo hi; sleep 1; done' }))
+check('inline python is reduced to the interpreter', jobTitle({ label: 'python3 -c "import os; print(os.getcwd())"' }) === 'python3', jobTitle({ label: 'python3 -c "import os; print(os.getcwd())"' }))
+check('curl outranks a piped inline python', jobTitle({ label: 'curl -s https://registry.npmjs.org/x | python3 -c "import sys"' }) === 'curl registry.npmjs.org', jobTitle({ label: 'curl -s https://registry.npmjs.org/x | python3 -c "import sys"' }))
+const fallbackTitle = jobTitle({ label: 'for i in $(seq 1 90); do sleep 10; PY=/tmp/python3; OUT=1; done' })
+check('shell fallback strips the loop and sleep', !fallbackTitle.includes('for i') && !fallbackTitle.includes('sleep 10'), fallbackTitle)
 
 const cleared = JSON.parse((await call(openRoute, makeReq('/dsh-localdesk/state'))).body)
 check('review queue empty', cleared.stats.review === 0, JSON.stringify(cleared.stats))
@@ -811,6 +846,33 @@ function exercisePanelFocus(data) {
 
 const rendered = text(render(state))
 check('observed completion is labelled', text(render(claudeDone)).some((line) => line.includes('观察到完成')), text(render(claudeDone)).join('|'))
+const reviewHeaderState = {
+  ...state,
+  sections: [
+    ...state.sections,
+    {
+      id: 'antigravity:antigravity',
+      source: 'antigravity',
+      kind: 'antigravity',
+      items: [{
+        id: 'antigravity:antigravity:review-header',
+        source: 'antigravity',
+        kind: 'antigravity',
+        title: 'Review header fixture',
+        status: 'done',
+        needsReview: true,
+        reviewRank: 0,
+        observedCompletion: true,
+        changedAt: now,
+        ownerId: 'antigravity:antigravity:review-header',
+        ownerTitle: 'Review header fixture',
+        ownerKind: 'antigravity',
+      }],
+    },
+  ],
+}
+const reviewHeaders = collect(render(reviewHeaderState), (node) => String(node.props?.className ?? '').includes('md-cardhead--review'))
+check('a reviewable group header is highlighted', reviewHeaders.length > 0, JSON.stringify(reviewHeaders.length))
 check('reviewed observed completion drops the observed label', !text(render(afterCompletionMark)).some((line) => line.includes('观察到完成')))
 check('panel renders title', rendered.includes('我的工作台'), rendered.slice(0, 3).join('|'))
 check('no stale-host banner when versions match', !rendered.includes('Host 端版本比页面旧'))

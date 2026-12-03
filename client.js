@@ -247,6 +247,7 @@ window.__ModuleLoader__.load({
       .md-scope{margin-left:auto;font-size:11px;color:var(--dsw-alias-label-secondary);display:inline-flex;align-items:center;gap:5px}
       .md-cardhead--click{cursor:pointer}
       .md-cardhead--click:hover{background:var(--dsw-alias-bg-layer-2)}
+      .md-cardhead--review{background:color-mix(in srgb, var(--dsw-alias-brand-primary) 5%, transparent);box-shadow:inset 2px 0 0 var(--dsw-alias-brand-primary)}
       .md-kind{font-size:10px;line-height:1;color:var(--dsw-alias-label-secondary);border:1px solid var(--dsw-alias-border-l1);border-radius:999px;padding:2px 6px;white-space:nowrap}
       .md-kindchip{flex:none;font-size:10px;line-height:1;color:var(--dsw-alias-label-secondary);border:1px solid var(--dsw-alias-border-l1);border-radius:999px;padding:1px 5px;white-space:nowrap}
       .md-row{position:relative;display:flex;align-items:center;gap:10px;padding:9px 14px;border-top:1px solid var(--dsw-alias-border-l1);transition:background .12s ease}
@@ -874,7 +875,10 @@ window.__ModuleLoader__.load({
                 h(
                   'div',
                   {
-                    className: 'md-cardhead' + (headClickable ? ' md-cardhead--click' : ''),
+                    className:
+                      'md-cardhead' +
+                      (headClickable ? ' md-cardhead--click' : '') +
+                      (head?.needsReview ? ' md-cardhead--review' : ''),
                     role: headClickable ? 'button' : undefined,
                     tabIndex: headClickable ? 0 : undefined,
                     onClick: headClickable ? () => activate(head) : undefined,
@@ -894,6 +898,7 @@ window.__ModuleLoader__.load({
                   h('span', { className: 'md-cardtitle' }, String(group.title ?? '')),
                   h('span', { className: 'md-kind' }, t(KIND_KEYS[group.kind] ?? 'kindItems')),
                   head?.observedCompletion ? h('span', { className: 'md-kindchip' }, t('observedCompletion')) : null,
+                  head?.needsReview ? h('span', { className: 'md-reviewflag' }, t('review')) : null,
                   h('span', { className: 'md-count' }, String(group.items.length)),
                   headStatus ? h('span', { className: 'md-scope' }, headStatus) : null,
                   head && head.needsReview

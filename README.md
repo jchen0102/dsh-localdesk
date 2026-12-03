@@ -84,7 +84,7 @@ The desk has a search box (title, path, owner, meta, tags) and status chips (All
 ## Layout
 
 - Sources live in `index.js` behind one `Item` contract; the client renders that contract and nothing else.
-- `test/probe.mjs` runs both halves against fixtures and a fake Cordis context: `node test/probe.mjs` (142 checks).
+- `test/probe.mjs` runs both halves against fixtures and a fake Cordis context: `node test/probe.mjs` (149 checks).
 - The Host reports its version through `/state`; if the page is newer than the Host half, the desk says so and asks for a restart instead of silently showing an older source set.
 
 ## Compatibility

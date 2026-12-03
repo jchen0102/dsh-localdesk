@@ -9,6 +9,13 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 - Cross-Harness completion review: Antigravity, Claude Code, Codex and MyFlicker items that are observed `running → idle/changed` become reviewable task completions. DSH Sessions without a goal enter the same queue after at least 30 seconds of observed running. Completions are persisted in `completions.json` (0600, atomic) but never seeded from history; a 30-second observation gap prevents false completions.
 - Review ranking puts task completions (goals, Team tasks, Harness completions) before failed shell jobs.
 
+### Fixed
+
+- DSH jobs that finish non-zero are now `failed` even when the service reports `status: completed`; `exitCode` or `detail: exit code: N` is honoured, and killed jobs stay out of review.
+- `jobTitle` no longer yields `python3 "import` for inline code: inline `-c`/`-e` reduces to the interpreter, `curl` outranks a piped interpreter, and the shell fallback strips the loop and `sleep` prefix.
+- A reviewable group header (Antigravity / DSH Session) now carries the same "待 review" badge and left highlight as its rows.
+- A killed retry no longer suppresses an older failure; only a later success resolves it.
+
 ### Changed
 
 - Successful and killed DSH jobs no longer enter review. Only the latest failed job per Session + semantic command signature is reviewable, and a later success clears the older failure.
@@ -18,7 +25,7 @@ All notable changes to this package. Format follows [Keep a Changelog](https://k
 
 ### Tests
 
-- State-machine tests with injected timestamps cover startup idle, running→idle, the 30-second gap, the 30-second DSH floor, goal/subagent exclusions, resume revocation, the 72-hour window, restart loading and on-disk persistence (142 checks).
+- State-machine tests with injected timestamps cover startup idle, running→idle, the 30-second gap, the 30-second DSH floor, goal/subagent exclusions, resume revocation, the 72-hour window, restart loading and on-disk persistence (149 checks).
 
 ## 0.14.1 - 2026-12-02
 

@@ -156,6 +156,7 @@ function makeItem(source, kind, raw) {
   const meta = cleanMeta(raw.meta ?? [])
   if (meta.length > 0) item.meta = meta
   if (raw.statusText) item.statusText = clip(raw.statusText, 60)
+  if (raw.killed === true) item.killed = true
   const tags = (raw.tags ?? []).filter((tag) => typeof tag === 'string').slice(0, 3)
   if (tags.length > 0) item.tags = tags
   if (typeof raw.changedAt === 'number') item.changedAt = raw.changedAt
@@ -230,24 +231,39 @@ function jobsByOwnerLabels(sessions) {
 }
 
 const JOB_TOOL_PATTERNS = [
-  { re: /\b(npm|pnpm|yarn|npx)\s+([a-z][\w-]*)/gi, title: (m) => `${m[1]} ${m[2]}` },
-  { re: /\bgit\s+([a-z][\w-]*)/gi, title: (m) => `git ${m[1]}` },
-  { re: /\b(curl)\b/gi, title: (m, raw) => {
+  { re: /\b(npm|pnpm|yarn|npx)\s+([a-z][\w-]*)/gi, priority: 2, title: (m) => `${m[1]} ${m[2]}` },
+  { re: /\bgit\s+([a-z][\w-]*)/gi, priority: 2, title: (m) => `git ${m[1]}` },
+  { re: /\b(curl)\b/gi, priority: 2, title: (m, raw) => {
       const tail = raw.slice(m.index, m.index + 240)
       const host = tail.match(/https?:\/\/([^/\s'"]+)/)?.[1]
       return host ? `curl ${host}` : 'curl'
     } },
-  { re: /\b(rm)\s+(?:-\S+\s+)*([^\s;|&]+)/gi, title: (m) => `rm ${m[2]}` },
-  { re: /\bcat\s*>\s*([^\s;|&]+)/gi, title: (m) => `cat > ${m[1]}` },
-  { re: /\b(python3?|node|bun|swiftc?|sqlite3|mycli|rg|grep|ffmpeg|open|pkill|chmod|cp|mv|mkdir|scp|ssh)\s+(?:-\S+\s+)*([^\s;|&]+)/gi, title: (m) => `${m[1]} ${m[2]}` },
+  { re: /\b(rm)\s+(?:-\S+\s+)*([^\s;|&]+)/gi, priority: 2, title: (m) => `rm ${m[2]}` },
+  { re: /\bcat\s*>\s*([^\s;|&]+)/gi, priority: 2, title: (m) => `cat > ${m[1]}` },
+  { re: /\b(python3?|node|bun|ruby|perl)\s+(?:-\S+\s+)*([^\s;|&]+)/gi, priority: 1, title: (m) => {
+      if (/\s-[ce](?:\s|$)/.test(m[0]) || /<<-?/.test(m[0])) return m[1]
+      return `${m[1]} ${m[2]}`
+    } },
+  { re: /\b(swiftc?|sqlite3|mycli|rg|grep|ffmpeg|open|pkill|chmod|cp|mv|mkdir|scp|ssh)\s+(?:-\S+\s+)*([^\s;|&]+)/gi, priority: 1, title: (m) => `${m[1]} ${m[2]}` },
 ]
+
+function shellBody(raw) {
+  const loop = raw.match(/^(?:for|while)\b[\s\S]*?\bdo\b([\s\S]*?)\bdone\b/i)
+  let body = loop ? loop[1] : raw
+  body = body.replace(/^\s*(?:sleep\s+\d+(?:\.\d+)?\s*;?\s*)+/i, '')
+  body = body.replace(/^\s*(?:wait\s*;?\s*)+/i, '')
+  return body.trim() || raw
+}
 
 function lastToolTitle(raw) {
   let best = null
   for (const pattern of JOB_TOOL_PATTERNS) {
     for (const match of raw.matchAll(pattern.re)) {
       const title = pattern.title(match, raw)
-      if (!best || match.index > best.index) best = { index: match.index, title }
+      const priority = pattern.priority ?? 1
+      if (!best || priority > best.priority || (priority === best.priority && match.index > best.index)) {
+        best = { index: match.index, title, priority }
+      }
     }
   }
   return best?.title
@@ -258,10 +274,33 @@ export function jobTitle(view) {
   if (!raw) return String(view.kind ?? 'job')
   raw = raw.replace(/^cd\s+[^&;]+\s*&&\s*/, '')
   raw = raw.replace(/^(?:nohup|time|exec)\s+/, '').replace(/^timeout\s+\S+\s+/, '')
-  const complex = /^(for|while)\b/.test(raw) || raw.includes('&&') || raw.length > 80
+  const complex =
+    /^(for|while)\b/.test(raw) ||
+    raw.includes('&&') ||
+    raw.length > 80 ||
+    /\b(python3?|node|bun)\s+-[ce]\b/.test(raw)
   if (!complex) return clip(raw, 60)
   const title = lastToolTitle(raw)
-  return clip(title ?? `shell · ${raw}`, 60)
+  return clip(title ?? `shell · ${shellBody(raw)}`, 60)
+}
+
+function jobKilled(view) {
+  if (view.status === 'killed' || view.status === 'cancelled') return true
+  if (view.signal) return true
+  return /\bsignal:\s*\w+/i.test(String(view.detail ?? ''))
+}
+
+function jobOutcome(view) {
+  if (view.status === 'running' || view.status === 'stopping') return 'running'
+  const killed = jobKilled(view)
+  if (!killed) {
+    const explicit = Number(view.exitCode)
+    if (Number.isFinite(explicit) && explicit !== 0) return 'failed'
+    const parsed = String(view.detail ?? '').match(/\bexit code:\s*(-?\d+)/i)
+    if (parsed && Number(parsed[1]) !== 0) return 'failed'
+  }
+  if (view.status === 'failed') return 'failed'
+  return 'done'
 }
 
 function collectJobs(ctx, agents, labels) {
@@ -283,12 +322,7 @@ function collectJobs(ctx, agents, labels) {
       key: String(view.id),
       title: jobTitle(view),
       subtitle: owner === undefined ? undefined : labels.get(owner),
-      status:
-        view.status === 'running' || view.status === 'stopping'
-          ? 'running'
-          : view.status === 'failed'
-            ? 'failed'
-            : 'done',
+      status: jobOutcome(view),
       statusText: view.status === 'running' ? undefined : view.status,
       meta: cleanMeta([
         view.progress ? clip(view.progress, 80) : '',
@@ -298,6 +332,7 @@ function collectJobs(ctx, agents, labels) {
       changedAt: view.finishedAt ?? view.startedAt,
       startedAt: view.startedAt,
       tags: view.kind === 'bash' ? [] : [String(view.kind)],
+      killed: jobKilled(view),
       jump: owner === undefined ? undefined : { kind: 'dsh-session', sessionId: owner },
     })
   }
@@ -1637,7 +1672,7 @@ async function readStateInner(ctx) {
   for (const item of rawItems) {
     if (item.source !== 'dsh' || item.kind !== 'job') continue
     item.jobSignature = jobSignature(item)
-    if (item.status === 'running') continue
+    if (item.status === 'running' || item.killed) continue
     const previous = latestJobs.get(item.jobSignature)
     if (!previous || (item.changedAt ?? 0) >= (previous.changedAt ?? 0)) {
       latestJobs.set(item.jobSignature, item)
