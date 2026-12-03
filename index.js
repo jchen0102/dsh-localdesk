@@ -318,12 +318,13 @@ function collectJobs(ctx, agents, labels) {
   const entries = []
   for (const view of jobCache.values()) {
     const owner = view.owner === undefined ? undefined : String(view.owner)
+    const outcome = jobOutcome(view)
     entries.push({
       key: String(view.id),
       title: jobTitle(view),
       subtitle: owner === undefined ? undefined : labels.get(owner),
-      status: jobOutcome(view),
-      statusText: view.status === 'running' ? undefined : view.status,
+      status: outcome,
+      statusText: outcome === 'failed' ? 'failed' : view.status === 'running' ? undefined : view.status,
       meta: cleanMeta([
         view.progress ? clip(view.progress, 80) : '',
         typeof view.output?.total === 'number' && view.output.total > 0 ? `${view.output.total} B` : '',

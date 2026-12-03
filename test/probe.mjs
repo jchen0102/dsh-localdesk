@@ -450,6 +450,7 @@ check('running job is not reviewable', jobItems.find((item) => item.title === 'p
 check('failed job is reviewable', jobItems.find((item) => item.title === 'pnpm build')?.needsReview === true, JSON.stringify(jobItems))
 check('a later success suppresses an older failure', jobItems.filter((item) => item.title === 'pnpm lint').every((item) => !item.needsReview), JSON.stringify(jobItems))
 check('a non-zero completed job is failed', jobItems.find((item) => item.title === 'pnpm build')?.status === 'failed', JSON.stringify(jobItems.find((item) => item.title === 'pnpm build')))
+check('a failed job reports the failed status text', jobItems.find((item) => item.title === 'pnpm build')?.statusText === 'failed', JSON.stringify(jobItems.find((item) => item.title === 'pnpm build')))
 const loginJobs = jobItems.filter((item) => item.title === 'npm login')
 check('a killed job never enters review', loginJobs.some((item) => item.killed && item.status === 'done' && !item.needsReview), JSON.stringify(loginJobs))
 check('an older failure survives a killed retry', loginJobs.some((item) => item.status === 'failed' && item.needsReview === true), JSON.stringify(loginJobs))
