@@ -2,6 +2,23 @@
 
 All notable changes to this package. Format follows [Keep a Changelog](https://keepachangelog.com/), versions follow SemVer.
 
+## 0.17.2 - 2026-12-04
+
+### Added
+
+- Session-level deep links for external harnesses:
+  - MyFlicker rows open `myflicker://threads/<sessionId>`.
+  - Codex routing follows the app's real capability: `chatgpt` source/host threads fall back to opening ChatGPT; `local` or empty-host vscode/active threads open `codex://threads/<id>`; only true non-chatgpt remote hosts append `?hostId=<encoded host_id>`. Malformed keys keep the safest fallback.
+- A shared strict URL allowlist is enforced in the Host and the Swift capsule: HTTP(S), `myflicker://threads/<id>`, and `codex://threads/<id>` only; query strings, fragments, extra path segments, and every other scheme are rejected.
+
+### Changed
+
+- Antigravity and Claude Code keep their honest app/no-jump behavior; no UI automation is added.
+
+### Tests
+
+- 237 checks, including legal/illegal thread URLs, no-catalog Codex active threads, WAL snapshots, and Claude without a `sessionId`.
+
 ## 0.17.1 - 2026-12-04
 
 ### Fixed

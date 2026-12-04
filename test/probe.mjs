@@ -439,7 +439,7 @@ const flickerItems = state.sections.find((section) => section.id === 'myflicker:
 check('myflicker session found', flickerItems.length === 1, JSON.stringify(flickerItems.map((item) => item.title)))
 check('myflicker title is the workspace basename', String(flickerItems[0]?.title ?? '').startsWith('flicker-proj'), JSON.stringify(flickerItems[0]?.title))
 check('myflicker session reports running', flickerItems[0]?.status === 'running', String(flickerItems[0]?.status))
-check('myflicker row opens the app', flickerItems[0]?.jump?.kind === 'app' && flickerItems[0].jump.app === 'MyFlicker', JSON.stringify(flickerItems[0]?.jump))
+check('myflicker row opens the exact thread', flickerItems[0]?.jump?.kind === 'url' && flickerItems[0].jump.url === 'myflicker://threads/flick-0001', JSON.stringify(flickerItems[0]?.jump))
 check('myflicker carries the last assistant summary', flickerItems[0]?.summary === 'MyFlicker fixture summary line.', JSON.stringify(flickerItems[0]?.summary))
 check('myflicker native session mtime is scanned', now - (flickerItems[0]?.changedAt ?? 0) < 60_000, JSON.stringify(flickerItems[0]?.changedAt))
 
@@ -494,22 +494,28 @@ fs.rmSync(agDb + '-shm', { force: true })
 const codexDb = path.join(HOME, 'codex-wal.db')
 const codex = new DatabaseSync(codexDb)
 codex.exec(`PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
-  create table active_chat_turns (thread_id text, observed_at_ms integer);
-  create table local_thread_catalog (thread_id text, display_title text, cwd text, source_updated_at real, source_kind text);
-  insert into active_chat_turns values ('thread-active', 1796356000000);
-  insert into active_chat_turns values ('thread-live-only', 1796356100000);
-  insert into local_thread_catalog values ('thread-active', 'Codex active task', '/tmp/codex-active', 1796356000, 'chatgpt');`)
+  create table active_chat_turns (thread_id text, observed_at_ms integer, account_id text, user_id text);
+  create table local_thread_catalog (thread_id text, display_title text, cwd text, source_updated_at real, source_kind text, host_id text);
+  insert into active_chat_turns values ('thread-active', 1796356000000, 'acct', 'user');
+  insert into active_chat_turns values ('thread-live-only', 1796356100000, 'acct', 'user');
+  insert into local_thread_catalog values ('thread-active', 'Codex active task', '/tmp/codex-active', 1796356000, 'chatgpt', 'chatgpt:acct:user');
+  insert into local_thread_catalog values ('thread-vscode', 'Codex local task', '/tmp/codex-local', 1796355900, 'vscode', 'local');
+  insert into local_thread_catalog values ('thread-remote', 'Codex remote task', '/tmp/codex-remote', 1796355800, 'ssh', 'ssh:box');`)
 const codexRows = await querySqliteJson(sqliteContext(), codexDb, CODEX_DB_QUERY)
 const activeRow = codexRows.find((row) => row.thread_id === 'thread-active')
 const liveOnlyRow = codexRows.find((row) => row.thread_id === 'thread-live-only')
-check('Codex query sees active_chat_turns', activeRow?.active === 1, JSON.stringify(codexRows))
-check('Codex active row survives without a catalog entry', liveOnlyRow?.thread_id === 'thread-live-only' && liveOnlyRow?.active === 1, JSON.stringify(codexRows))
+check('Codex query sees active_chat_turns', activeRow?.active === 1 && activeRow?.host_id === 'chatgpt:acct:user', JSON.stringify(codexRows))
+check('Codex active row survives without a catalog entry', liveOnlyRow?.thread_id === 'thread-live-only' && liveOnlyRow?.active === 1 && liveOnlyRow?.host_id === 'chatgpt:acct:user', JSON.stringify(codexRows))
 const mergedCodex = mergeCodexDbRows([], codexRows)
 const activeItem = mergedCodex.find((item) => item.key === 'thread-active')
 const liveOnlyItem = mergedCodex.find((item) => item.key === 'thread-live-only')
 check('Codex active thread becomes running', activeItem?.status === 'running' && activeItem?.title === 'Codex active task', JSON.stringify(mergedCodex))
-check('Codex active-only thread becomes running', liveOnlyItem?.status === 'running', JSON.stringify(liveOnlyItem))
-check('Codex ChatGPT thread opens ChatGPT', activeItem?.jump?.kind === 'app' && activeItem?.jump?.app === 'ChatGPT', JSON.stringify(activeItem?.jump))
+check('Codex active-only chatgpt thread falls back to the app', liveOnlyItem?.status === 'running' && liveOnlyItem?.jump?.kind === 'app' && liveOnlyItem.jump.app === 'ChatGPT', JSON.stringify(liveOnlyItem))
+check('Codex chatgpt thread falls back to the app', activeItem?.jump?.kind === 'app' && activeItem.jump.app === 'ChatGPT', JSON.stringify(activeItem?.jump))
+const vscodeItem = mergedCodex.find((item) => item.key === 'thread-vscode')
+const remoteItem = mergedCodex.find((item) => item.key === 'thread-remote')
+check('Codex vscode thread opens the exact thread without hostId', vscodeItem?.jump?.kind === 'url' && vscodeItem.jump.url === 'codex://threads/thread-vscode', JSON.stringify(vscodeItem?.jump))
+check('Codex remote host keeps the encoded hostId', remoteItem?.jump?.kind === 'url' && remoteItem.jump.url === 'codex://threads/thread-remote?hostId=ssh%3Abox', JSON.stringify(remoteItem?.jump))
 codex.close()
 fs.rmSync(codexDb, { force: true })
 fs.rmSync(codexDb + '-wal', { force: true })
@@ -913,6 +919,26 @@ const urlOk = await call(openRoute, makeReq('/dsh-localdesk/open', 'POST', JSON.
 check('https url opens', urlOk.statusCode === 200, urlOk.body)
 const urlBad = await call(openRoute, makeReq('/dsh-localdesk/open', 'POST', JSON.stringify({ kind: 'url', url: 'javascript:alert(1)' })))
 check('non-http url rejected', urlBad.statusCode === 400, urlBad.body)
+const myflickerUrl = await call(openRoute, makeReq('/dsh-localdesk/open', 'POST', JSON.stringify({ kind: 'url', url: 'myflicker://threads/flick-0001' })))
+check('myflicker thread url opens', myflickerUrl.statusCode === 200 && host.subprocess.spawned.some((argv) => argv.includes('myflicker://threads/flick-0001')), myflickerUrl.body)
+const codexUrl = await call(openRoute, makeReq('/dsh-localdesk/open', 'POST', JSON.stringify({ kind: 'url', url: 'codex://threads/thread-active' })))
+check('codex thread url opens', codexUrl.statusCode === 200 && host.subprocess.spawned.some((argv) => argv.includes('codex://threads/thread-active')), codexUrl.body)
+const hostedUrl = 'codex://threads/thread-active?hostId=chatgpt%3Aacct%3Auser'
+const codexHostedUrl = await call(openRoute, makeReq('/dsh-localdesk/open', 'POST', JSON.stringify({ kind: 'url', url: hostedUrl })))
+check('codex hostId url opens', codexHostedUrl.statusCode === 200 && host.subprocess.spawned.some((argv) => argv.includes(hostedUrl)), codexHostedUrl.body)
+for (const badUrl of [
+  'myflicker://threads/flick-0001?send=true',
+  'myflicker://threads/flick-0001/extra',
+  'myflicker://new',
+  'codex://threads/thread-active#frag',
+  'codex://threads/thread-active?hostId=a&prompt=b',
+  'codex://threads/thread-active?prompt=hi',
+  'myflicker://threads/flick-0001?hostId=x',
+  'file:///tmp/secret',
+]) {
+  const rejected = await call(openRoute, makeReq('/dsh-localdesk/open', 'POST', JSON.stringify({ kind: 'url', url: badUrl })))
+  check('custom url rejected: ' + badUrl, rejected.statusCode === 400, rejected.body)
+}
 const openGet = await call(openRoute, makeReq('/dsh-localdesk/open', 'GET'))
 check('open rejects GET', openGet.statusCode === 405, String(openGet.statusCode))
 const openBadBody = await call(openRoute, makeReq('/dsh-localdesk/open', 'POST', 'not json'))

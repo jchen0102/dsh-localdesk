@@ -77,7 +77,7 @@ export const name = 'dsh-localdesk'
 
 export const inject = ['webServer', 'connection', 'agents']
 
-const VERSION = '0.17.1'
+const VERSION = '0.17.2'
 const ROUTE = '/dsh-localdesk'
 const STATE_PATH = `${ROUTE}/state`
 const OPEN_PATH = `${ROUTE}/open`
@@ -721,6 +721,13 @@ async function readBody(req, limit) {
   return Buffer.concat(chunks).toString('utf8')
 }
 
+export function isAllowedJumpUrl(value) {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 2048 || /\s/.test(value)) return false
+  if (/^https?:\/\//i.test(value)) return true
+  if (/^myflicker:\/\/threads\/[A-Za-z0-9_-]{1,128}$/.test(value)) return true
+  return /^codex:\/\/threads\/[A-Za-z0-9_-]{1,128}(?:\?hostId=[A-Za-z0-9:._%-]{1,200})?$/.test(value)
+}
+
 /** Allowlisted, fixed-argv open. Never a shell string. */
 async function runOpen(ctx, body) {
   const subprocess = ctx.get('subprocess')
@@ -733,7 +740,7 @@ async function runOpen(ctx, body) {
   }
   if (body.kind === 'url') {
     const url = String(body.url ?? '')
-    if (!/^https?:\/\/[^\s]+$/i.test(url) || url.length > 2048) throw new Error('url rejected')
+    if (!isAllowedJumpUrl(url)) throw new Error('url rejected')
     await runAllowlisted(ctx, ['open', url])
     return
   }

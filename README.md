@@ -15,10 +15,10 @@ The desk is grouped by **task**, not by source: a DSH Session is the group and u
 | Scheduled tasks | `schedule.catalog()` | title, timing, next run, target Session |
 | Goals | `goals.get(agent)` | objective, phase, rounds |
 | Team tasks | `agentTeams.listTasks(agent)` | subject, status, owner, blocked |
-| Codex | `~/.codex/sqlite/codex.db` (active turns + recent catalog) and `~/.codex/sessions/**/rollout-*.jsonl` (head + tail) | catalog title or first user message, project, active turn, events, CLI version, provider |
+| Codex | `~/.codex/sqlite/codex.db` (active turns + recent catalog) and `~/.codex/sessions/**/rollout-*.jsonl` (head + tail) | catalog title or first user message, project, active turn, events, CLI version, provider; local/active non-chatgpt threads open `codex://threads/<id>`; true non-chatgpt remote hosts add `?hostId=`; chatgpt threads fall back to the ChatGPT app |
 | Antigravity | `~/.gemini/antigravity/conversation_summaries.db` with WAL/SHM (read from a private temporary copy) | titled conversations only; untitled idle runs hidden, steps, `RUNNING`/`IDLE` |
 | Claude Code | `~/.claude/projects/**/*.jsonl` (head) | first user message as title, project, recent-write activity |
-| MyFlicker | `~/.myflicker/sessions` including `deepseek-harness-session/` | first user message per session, grouped by workspace; last write; click to open the app |
+| MyFlicker | `~/.myflicker/sessions` including `deepseek-harness-session/` | first user message per session, grouped by workspace; last write; click to open the exact `myflicker://threads/<id>` |
 | Kim | `mycli kim sessions` (metadata only) | unread conversations, unread count, last activity |
 | WeChat channel | DSH's own `~/.dsh/channel-wechat/peer-sessions.json` | peer, linked Session; click to open |
 | App data | mtimes under `.cursor` (and `.claude` only when the Claude adapter is absent) | which app data changed, when, which child moved |
@@ -60,7 +60,7 @@ The Host half is split into small read-only modules:
 - `lib/attention.js` — review/pin/snooze rules and `reviewed.json` / `attention.json`.
 - `lib/completions.js` — the observed completion state machine and `completions.json`.
 - `lib/sources/*.js` — one read-only scan module per source; `index.js` assembles their probes/scans into the source registry.
-- `test/probe.mjs` runs both halves against fixtures and a fake Cordis context: `node test/probe.mjs` (224 checks). The Host reports its version through `/state`; a newer page asks for a restart instead of silently showing an older source set.
+- `test/probe.mjs` runs both halves against fixtures and a fake Cordis context: `node test/probe.mjs` (237 checks). The Host reports its version through `/state`; a newer page asks for a restart instead of silently showing an older source set.
 
 ## Where it lives
 

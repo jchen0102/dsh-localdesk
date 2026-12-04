@@ -85,8 +85,15 @@ func openApp(_ name: String) {
     try? task.run()
 }
 
+func isAllowedJumpURL(_ value: String) -> Bool {
+    guard !value.isEmpty, value.count <= 2048, value.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else { return false }
+    if value.range(of: #"^https?://\S+$"#, options: [.regularExpression, .caseInsensitive]) != nil { return true }
+    if value.range(of: #"^myflicker://threads/[A-Za-z0-9_-]{1,128}$"#, options: .regularExpression) != nil { return true }
+    return value.range(of: #"^codex://threads/[A-Za-z0-9_-]{1,128}(\?hostId=[A-Za-z0-9:._%-]{1,200})?$"#, options: .regularExpression) != nil
+}
+
 func openURL(_ value: String) {
-    guard let url = URL(string: value), ["http", "https"].contains(url.scheme ?? "") else { return }
+    guard isAllowedJumpURL(value), let url = URL(string: value) else { return }
     NSWorkspace.shared.open(url)
 }
 
