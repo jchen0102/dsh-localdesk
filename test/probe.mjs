@@ -10,6 +10,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 
 const ROOT = new URL('..', import.meta.url).pathname
@@ -71,6 +72,8 @@ const claudeFile = path.join(claudeDir, 'session.jsonl')
 fs.writeFileSync(claudeFile, JSON.stringify({ type: 'user', sessionId: 'claude-0001', cwd: '/tmp/claude-proj', message: { role: 'user', content: [{ type: 'text', text: 'claude demo task' }] } }) + '\n')
 const past = (Date.now() - 2 * 60 * 60 * 1000) / 1000
 fs.utimesSync(claudeFile, past, past)
+const claudeNoId = path.join(claudeDir, 'no-session.jsonl')
+fs.writeFileSync(claudeNoId, JSON.stringify({ type: 'user', cwd: '/tmp/claude-no-id', message: { role: 'user', content: [{ type: 'text', text: 'claude without a session id' }] } }) + '\n')
 fs.mkdirSync(path.join(HOME, '.dsh', 'channel-wechat', 'log'), { recursive: true })
 fs.writeFileSync(
   path.join(HOME, '.dsh', 'channel-wechat', 'peer-sessions.json'),
@@ -93,6 +96,8 @@ fs.mkdirSync(path.join(flicker, 'claude-session'), { recursive: true })
 fs.writeFileSync(path.join(flicker, 'checkpoints', 'registry.json'), JSON.stringify({ version: 1, sessionId: 'flick-0001', cwd: '/tmp/flicker-proj' }))
 fs.writeFileSync(path.join(flicker, 'message', 'cache.jsonl'), JSON.stringify({ role: 'assistant', content: 'MyFlicker fixture summary line.' }) + '\n')
 fs.writeFileSync(path.join(flicker, 'claude-session', 'x.jsonl'), '{}\n')
+fs.mkdirSync(path.join(flicker, 'deepseek-harness-session', 'native'), { recursive: true })
+fs.writeFileSync(path.join(flicker, 'deepseek-harness-session', 'native', 'session.jsonl'), '{}\n')
 fs.mkdirSync(path.join(HOME, '.cursor', 'projects', 'p1'), { recursive: true })
 fs.writeFileSync(path.join(HOME, '.cursor', 'projects', 'p1', 'state.json'), '{}\n')
 const failures = []
@@ -395,9 +400,9 @@ check(
   ['dsh:session', 'dsh:job', 'dsh:schedule', 'dsh:goal', 'dsh:team-task', 'codex:codex', 'claude:claude', 'myflicker:session', 'wechat:channel', 'files:file', 'process:process'].every((id) => sectionIds.includes(id)),
   sectionIds.join(','),
 )
-check('stats items counted', state.stats.items === 21, JSON.stringify(state.stats))
-check('stats running counted', state.stats.running === 8, JSON.stringify(state.stats))
-check('stats executing excludes app processes', state.stats.executing === 6, JSON.stringify(state.stats))
+check('stats items counted', state.stats.items === 22, JSON.stringify(state.stats))
+check('stats running counted', state.stats.running === 9, JSON.stringify(state.stats))
+check('stats executing excludes app processes', state.stats.executing === 7, JSON.stringify(state.stats))
 check('stats apps counted separately', state.stats.apps === 2, JSON.stringify(state.stats))
 check('stats waiting counted', state.stats.waiting === 1, JSON.stringify(state.stats))
 check('changed rows counted', state.stats.changed === 2, JSON.stringify(state.stats))
@@ -436,9 +441,79 @@ check('myflicker title is the workspace basename', String(flickerItems[0]?.title
 check('myflicker session reports running', flickerItems[0]?.status === 'running', String(flickerItems[0]?.status))
 check('myflicker row opens the app', flickerItems[0]?.jump?.kind === 'app' && flickerItems[0].jump.app === 'MyFlicker', JSON.stringify(flickerItems[0]?.jump))
 check('myflicker carries the last assistant summary', flickerItems[0]?.summary === 'MyFlicker fixture summary line.', JSON.stringify(flickerItems[0]?.summary))
+check('myflicker native session mtime is scanned', now - (flickerItems[0]?.changedAt ?? 0) < 60_000, JSON.stringify(flickerItems[0]?.changedAt))
 
 const flickerSource = state.sources.find((source) => source.id === 'myflicker')
 check('myflicker source is healthy', flickerSource?.health?.status === 'ok', JSON.stringify(flickerSource?.health))
+
+console.log('\nSQLite WAL snapshots')
+const { querySqliteJson } = await import(pathToFileURL(path.join(ROOT, 'lib/sqlite.js')).href)
+const { ANTIGRAVITY_QUERY } = await import(pathToFileURL(path.join(ROOT, 'lib/paths.js')).href)
+const { CODEX_DB_QUERY, mergeCodexDbRows } = await import(pathToFileURL(path.join(ROOT, 'lib/sources/codex.js')).href)
+const { DatabaseSync } = await import('node:sqlite')
+const sqliteContext = () => {
+  const subprocess = {
+    async resolveExecutable() {
+      return '/usr/bin/sqlite3'
+    },
+    spawn(spec) {
+      let stdout = ''
+      let stderr = ''
+      let exitCode = 0
+      try {
+        stdout = execFileSync(spec.argv[0], spec.argv.slice(1), { encoding: 'utf8' })
+      } catch (error) {
+        exitCode = Number(error.status ?? 1)
+        stdout = String(error.stdout ?? '')
+        stderr = String(error.stderr ?? error.message ?? '')
+      }
+      return {
+        done: Promise.resolve({ exitCode }),
+        collected: {
+          stdout: { readFrom: () => ({ text: stdout }) },
+          stderr: { readFrom: () => ({ text: stderr }) },
+        },
+      }
+    },
+  }
+  return { get: (name) => (name === 'subprocess' ? subprocess : undefined) }
+}
+const agDb = path.join(HOME, 'antigravity-wal.db')
+const ag = new DatabaseSync(agDb)
+ag.exec(`PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
+  create table conversation_summaries (conversation_id text, title text, last_modified_time text, status text, agent_name text, step_count integer, workspace_uris text);
+  insert into conversation_summaries values ('ag-1', 'WAL running task', '2026-12-04 03:46:40.889897+00:00', 'CASCADE_RUN_STATUS_RUNNING', 'agent', 12, '[]');`)
+check('sqlite fixture has a WAL sidecar', fs.existsSync(agDb + '-wal'))
+const agRows = await querySqliteJson(sqliteContext(), agDb, ANTIGRAVITY_QUERY)
+check('Antigravity query sees the uncheckpointed WAL row', agRows[0]?.status === 'CASCADE_RUN_STATUS_RUNNING' && agRows[0]?.title === 'WAL running task', JSON.stringify(agRows))
+ag.close()
+fs.rmSync(agDb, { force: true })
+fs.rmSync(agDb + '-wal', { force: true })
+fs.rmSync(agDb + '-shm', { force: true })
+
+const codexDb = path.join(HOME, 'codex-wal.db')
+const codex = new DatabaseSync(codexDb)
+codex.exec(`PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
+  create table active_chat_turns (thread_id text, observed_at_ms integer);
+  create table local_thread_catalog (thread_id text, display_title text, cwd text, source_updated_at real, source_kind text);
+  insert into active_chat_turns values ('thread-active', 1796356000000);
+  insert into active_chat_turns values ('thread-live-only', 1796356100000);
+  insert into local_thread_catalog values ('thread-active', 'Codex active task', '/tmp/codex-active', 1796356000, 'chatgpt');`)
+const codexRows = await querySqliteJson(sqliteContext(), codexDb, CODEX_DB_QUERY)
+const activeRow = codexRows.find((row) => row.thread_id === 'thread-active')
+const liveOnlyRow = codexRows.find((row) => row.thread_id === 'thread-live-only')
+check('Codex query sees active_chat_turns', activeRow?.active === 1, JSON.stringify(codexRows))
+check('Codex active row survives without a catalog entry', liveOnlyRow?.thread_id === 'thread-live-only' && liveOnlyRow?.active === 1, JSON.stringify(codexRows))
+const mergedCodex = mergeCodexDbRows([], codexRows)
+const activeItem = mergedCodex.find((item) => item.key === 'thread-active')
+const liveOnlyItem = mergedCodex.find((item) => item.key === 'thread-live-only')
+check('Codex active thread becomes running', activeItem?.status === 'running' && activeItem?.title === 'Codex active task', JSON.stringify(mergedCodex))
+check('Codex active-only thread becomes running', liveOnlyItem?.status === 'running', JSON.stringify(liveOnlyItem))
+check('Codex ChatGPT thread opens ChatGPT', activeItem?.jump?.kind === 'app' && activeItem?.jump?.app === 'ChatGPT', JSON.stringify(activeItem?.jump))
+codex.close()
+fs.rmSync(codexDb, { force: true })
+fs.rmSync(codexDb + '-wal', { force: true })
+fs.rmSync(codexDb + '-shm', { force: true })
 
 const codexItems = state.sections.find((section) => section.id === 'codex:codex')?.items ?? []
 check('codex session listed', String(codexItems[0]?.title ?? '').startsWith('project-x'), JSON.stringify(codexItems[0]))
@@ -470,6 +545,8 @@ check('an older failure survives a killed retry', loginJobs.some((item) => item.
 const claudeItems = state.sections.find((section) => section.id === 'claude:claude')?.items ?? []
 check('claude session listed', claudeItems.some((item) => item.title === 'claude demo task'), JSON.stringify(claudeItems.map((item) => item.title)))
 check('stale claude session is idle', claudeItems.find((item) => item.title === 'claude demo task')?.status === 'idle', JSON.stringify(claudeItems[0]?.status))
+const claudeNoIdItem = claudeItems.find((item) => item.title === 'claude without a session id')
+check('claude falls back to the filename when sessionId is absent', claudeNoIdItem?.id === 'claude:claude:no-session', JSON.stringify(claudeNoIdItem))
 
 const channelItems = state.sections.find((section) => section.id === 'wechat:channel')?.items ?? []
 check('wechat peer listed', channelItems[0]?.title === 'peer1', JSON.stringify(channelItems[0]))
@@ -498,6 +575,8 @@ check('open argv uses app name', host.subprocess.spawned.some((argv) => argv.inc
 const flickerOpen = await call(openRoute, makeReq('/dsh-localdesk/open', 'POST', JSON.stringify({ kind: 'app', app: 'MyFlicker' })))
 const antigravityOpen = await call(openRoute, makeReq('/dsh-localdesk/open', 'POST', JSON.stringify({ kind: 'app', app: 'Antigravity' })))
 check('Antigravity app is open-allowlisted', antigravityOpen.statusCode === 200, antigravityOpen.body)
+const chatgptOpen = await call(openRoute, makeReq('/dsh-localdesk/open', 'POST', JSON.stringify({ kind: 'app', app: 'ChatGPT' })))
+check('ChatGPT app is open-allowlisted', chatgptOpen.statusCode === 200, chatgptOpen.body)
 check('myflicker opens through the allowlist', flickerOpen.statusCode === 200 && host.subprocess.spawned.some((argv) => argv.includes('-a') && argv.includes('MyFlicker')), flickerOpen.body)
 fs.writeFileSync(path.join(HOME, 'Library', 'Application Support', 'dsh-localdesk', 'open-request'), 'x', { mode: 0o600 })
 const requestState = JSON.parse((await call(route, makeReq('/dsh-localdesk/state'))).body)

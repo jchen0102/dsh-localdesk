@@ -14,6 +14,7 @@ import {
   ANTIGRAVITY_DB,
   CHANNEL_ROOT,
   CLAUDE_ROOT,
+  CODEX_DB,
   CODEX_ROOT,
   FILE_TARGETS,
   HARNESSES,
@@ -76,7 +77,7 @@ export const name = 'dsh-localdesk'
 
 export const inject = ['webServer', 'connection', 'agents']
 
-const VERSION = '0.17.0'
+const VERSION = '0.17.1'
 const ROUTE = '/dsh-localdesk'
 const STATE_PATH = `${ROUTE}/state`
 const OPEN_PATH = `${ROUTE}/open`
@@ -237,10 +238,10 @@ function sourceList(ctx) {
       titleKey: 'sourceCodex',
       depth: 'L1',
       probe: () =>
-        fs.existsSync(CODEX_ROOT)
-          ? { available: true, confidence: 'high', evidence: displayPath(CODEX_ROOT) }
-          : { available: false, confidence: 'low', evidence: 'no ~/.codex/sessions' },
-      scan: (now) => scanCodex(now),
+        fs.existsSync(CODEX_DB) || fs.existsSync(CODEX_ROOT)
+          ? { available: true, confidence: 'high', evidence: displayPath(fs.existsSync(CODEX_DB) ? CODEX_DB : CODEX_ROOT) }
+          : { available: false, confidence: 'low', evidence: 'no ~/.codex/sessions or sqlite/codex.db' },
+      scan: (now, signal) => scanCodex(ctx, now, signal),
     },
     {
       id: 'antigravity',

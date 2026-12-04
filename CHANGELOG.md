@@ -2,6 +2,21 @@
 
 All notable changes to this package. Format follows [Keep a Changelog](https://keepachangelog.com/), versions follow SemVer.
 
+## 0.17.1 - 2026-12-04
+
+### Fixed
+
+- **Antigravity live state**: query a private copy of `conversation_summaries.db` together with its `-wal` and `-shm` sidecars instead of opening the main file with `?immutable=1`; the 10s cache becomes 3s. New `RUNNING` turns are visible before checkpoint.
+- **Codex live state**: merge `~/.codex/sqlite/codex.db` (`active_chat_turns` marks running threads; `local_thread_catalog` supplies title/cwd/source time) with rollout files by thread id. Active turns without a catalog row keep their `thread_id` as running instead of being dropped by the join. `CODEX_TAIL_BYTES` is now 256KB. ChatGPT is in the `/open` allowlist.
+- **MyFlicker**: include `deepseek-harness-session/` file mtimes in the newest-activity scan.
+- **Claude Code**: import the missing `node:path` used by the session-id fallback.
+- **Desktop review-all**: preserve snoozed items, and invalidate the in-flight state before consuming a file action.
+- Empty `已做完` history no longer renders an empty card.
+
+### Tests
+
+- 224 checks, including Antigravity WAL snapshots, Codex `active_chat_turns`/catalog merging, Claude without a `sessionId`, and MyFlicker native-session mtimes.
+
 ## 0.17.0 - 2026-12-03
 
 ### Added

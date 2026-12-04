@@ -1,6 +1,6 @@
 {
   "name": "dsh-localdesk",
-  "version": "0.17.0",
+  "version": "0.17.1",
   "private": false,
   "type": "module",
   "description": "Local task radar for DSH and other coding harnesses: executing, waiting on you, and to review.",
