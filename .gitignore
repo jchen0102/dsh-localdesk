@@ -1,0 +1,8 @@
+node_modules/
+*.log
+.DS_Store
+.npmrc
+*.tgz
+
+# local-only private adapters (never part of the public package)
+custom-sources/

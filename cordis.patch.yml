@@ -1,0 +1,6 @@
+# dsh-localdesk bundle layer: one Host row that aggregates the local sources this
+# profile already runs and serves them over a read-only route plus an allowlisted
+# open route. The browser half is declared by package.json's `dsh.client`.
+- insert:
+    - id: dsh-localdesk
+      name: dsh-localdesk

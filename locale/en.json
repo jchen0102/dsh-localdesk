@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "My desk",
+    "description": "A read-only task radar grouped by task: DSH Sessions with their jobs, goals, Team tasks and schedules, plus Claude Code, Codex, Cursor, OpenCode, Gemini CLI, Antigravity, local app data and running apps. Three numbers answer: to review, executing, waiting on me. Rows open their Session or app, and the desk filters by text and status. It reads only metadata the sources already store, writes only its own cache, and sends nothing off the machine. Jumping to a local app is the only side effect, only on click, and only for allowlisted targets."
+  }
+}
