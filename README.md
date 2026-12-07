@@ -1,5 +1,7 @@
 # dsh-localdesk
 
+English | [简体中文](README.zh-CN.md)
+
 A local task radar for coding harnesses: see what is executing, what is waiting on you, and what finished without review — without sending data anywhere.
 
 ![Workbench overview with fictional demo tasks](assets/hero.png)
